@@ -28,6 +28,9 @@
     return Promise.all(unique.map(loadScript));
   }
 
+  // Optional per-level bundles (ready for 50-question/theory split without loading whole area)
+  const LEVEL_QUESTION_FILES = {};
+
   const AREA_QUESTION_FILES = {
     tcc: [
       "js/data/tcc.js",
@@ -181,15 +184,33 @@
     return modesPromise;
   }
 
+  function loadLevelQuestions(levelId, areaId) {
+    if (levelId && LEVEL_QUESTION_FILES[levelId]) {
+      const files = Array.isArray(LEVEL_QUESTION_FILES[levelId])
+        ? LEVEL_QUESTION_FILES[levelId]
+        : [LEVEL_QUESTION_FILES[levelId]];
+      return Promise.all([loadParallel(files), loadModesAndInteractive(), areaId ? loadLibraryArea(areaId) : Promise.resolve()]);
+    }
+    return loadAreaQuestions(areaId);
+  }
+
   function loadAreaQuestions(areaId) {
     const files = AREA_QUESTION_FILES[areaId] || [];
     return Promise.all([loadParallel(files), loadModesAndInteractive(), loadLibraryArea(areaId)]);
   }
 
-  function loadAreasQuestions(areaIds) {
+  function loadAreasQuestions(areaIds, levelIdsByArea) {
     const files = [];
     (areaIds || []).forEach((id) => {
-      (AREA_QUESTION_FILES[id] || []).forEach((f) => files.push(f));
+      const specificLevels = levelIdsByArea && Array.isArray(levelIdsByArea[id]) && levelIdsByArea[id].length > 0 ? levelIdsByArea[id] : null;
+      if (specificLevels && specificLevels.every((lid) => Boolean(LEVEL_QUESTION_FILES[lid]))) {
+        specificLevels.forEach((lid) => {
+          const entry = LEVEL_QUESTION_FILES[lid];
+          (Array.isArray(entry) ? entry : [entry]).forEach((f) => files.push(f));
+        });
+      } else {
+        (AREA_QUESTION_FILES[id] || []).forEach((f) => files.push(f));
+      }
     });
     return Promise.all([loadParallel(files), loadModesAndInteractive()]);
   }
@@ -210,6 +231,7 @@
   }
 
   window.PsicoQuest.Loader = {
+    LEVEL_QUESTION_FILES,
     AREA_QUESTION_FILES,
     LIBRARY_CORE_FILES,
     LIBRARY_AREA_FILES,
@@ -220,6 +242,7 @@
     loadLibraryBase,
     loadLibraryFull,
     loadModesAndInteractive,
+    loadLevelQuestions,
     loadAreaQuestions,
     loadAreasQuestions,
     loadAllQuestions,

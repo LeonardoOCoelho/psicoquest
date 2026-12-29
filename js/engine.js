@@ -36,6 +36,8 @@
 
   // SRS box review delays in days: box 0 = today, 1 = +1d, 2 = +3d, 3 = +7d, 4 = mastered
   const SRS_INTERVALS = [0, 1, 3, 7];
+  const MAX_SRS_ERRORS = 30;
+  let srsOrderSeq = 0;
 
   function getTodayKey() {
     const now = new Date();
@@ -70,6 +72,20 @@
       lastPlayedDate: null,
       theme: "light",
       soundEnabled: true,
+      settings: {
+        palette: "default", // 'default' | 'esmeralda' | 'terracota' | 'ametista' | 'oceano'
+        language: "pt-BR", // 'pt-BR' | 'en' | 'es'
+        soundVolume: 80, // 0..100
+        fontSize: "normal", // 'normal' | 'large' | 'xlarge'
+        highContrast: false,
+        reduceMotion: false,
+        dyslexiaFont: false,
+        keyboardShortcuts: true,
+        confirmOnExit: true,
+        dailyGoal: 15 // 10 | 15 | 30 | 50
+      },
+      dailyAnswered: {},
+      onboardingCompleted: false,
       difficultyMode: "adaptativo", // "adaptativo" | "facil" | "medio" | "dificil"
       libraryDepth: "completo", // "reduzido" | "completo"
       totalAnswered: 0,
@@ -79,14 +95,26 @@
       libraryAreasRead: [],
       studiedTopics: [], // Array of studied Library keys ("area:<id>" or "<levelId>")
       perfectRuns: 0,
+      lastLevelId: null,
       levels: {},
       daily: {},
-      // SRS Notebook: { [questionId]: { levelId, approachId, box: 0..4, nextReviewDate, wrongCount } }
+      // SRS Notebook: { [questionId]: { levelId, approachId, box: 0..3, nextReviewDate, wrongCount, recordedAt } }
       srs: {},
+      srsMasteredTotal: 0,
       srsSessionsCompleted: 0,
       favorites: [], // Array of questionIds
       notes: [], // Array of { id, title, body, areaId, updatedAt }
       examsCompleted: 0,
+      examHistory: [], // Array of recent Simulado results (max 30)
+      examConfig: {
+        areaIds: ["tcc", "psicanalise", "behaviorismo", "psicopatologia", "avaliacao"],
+        levelIdsByArea: {},
+        expandedTheoryAreas: ["tcc"],
+        count: 15,
+        difficulty: "misto",
+        timerMinutes: 0,
+        proofMode: true
+      },
       cases: {},
       // Lightning 60s Mode
       lightning: {
@@ -113,42 +141,146 @@
     };
   }
 
+  function normalizeExamConfig(rawCfg, fallback) {
+    const base = Object.assign(
+      {
+        areaIds: ["tcc", "psicanalise", "behaviorismo", "psicopatologia", "avaliacao"],
+        levelIdsByArea: {},
+        expandedTheoryAreas: ["tcc"],
+        count: 15,
+        difficulty: "misto",
+        timerMinutes: 0,
+        proofMode: true
+      },
+      fallback || {}
+    );
+    if (!rawCfg || typeof rawCfg !== "object") return base;
+    const validAreaIds = new Set((window.PsicoQuest.APPROACHES || []).map((a) => a.id));
+    const areaIds = Array.isArray(rawCfg.areaIds)
+      ? rawCfg.areaIds.filter((id) => validAreaIds.size === 0 || validAreaIds.has(id))
+      : base.areaIds.slice();
+    const levelIdsByArea = {};
+    if (rawCfg.levelIdsByArea && typeof rawCfg.levelIdsByArea === "object") {
+      for (const [aId, list] of Object.entries(rawCfg.levelIdsByArea)) {
+        if (areaIds.includes(aId) && Array.isArray(list) && list.length > 0) {
+          levelIdsByArea[aId] = Array.from(new Set(list.filter((x) => typeof x === "string")));
+        }
+      }
+    }
+    const expandedTheoryAreas = Array.isArray(rawCfg.expandedTheoryAreas)
+      ? rawCfg.expandedTheoryAreas.filter((id) => areaIds.includes(id))
+      : areaIds.length <= 2
+      ? areaIds.slice()
+      : [];
+    const allowedCounts = [15, 30, 50];
+    const count = allowedCounts.includes(Number(rawCfg.count)) ? Number(rawCfg.count) : base.count;
+    const allowedDiffs = ["misto", "facil", "medio", "dificil"];
+    const difficulty = allowedDiffs.includes(rawCfg.difficulty) ? rawCfg.difficulty : base.difficulty;
+    const allowedTimers = [0, 20, 40, 60];
+    const timerMinutes = allowedTimers.includes(Number(rawCfg.timerMinutes))
+      ? Number(rawCfg.timerMinutes)
+      : base.timerMinutes;
+    const proofMode = typeof rawCfg.proofMode === "boolean" ? rawCfg.proofMode : base.proofMode;
+    return { areaIds, levelIdsByArea, expandedTheoryAreas, count, difficulty, timerMinutes, proofMode };
+  }
+
+  function mergeParsedState(parsed) {
+    const base = defaultState();
+    const merged = Object.assign(base, parsed || {});
+    merged.profile = Object.assign(base.profile, (parsed && parsed.profile) || {});
+    merged.settings = Object.assign(base.settings, (parsed && parsed.settings) || {});
+    merged.dailyAnswered = Object.assign({}, (parsed && parsed.dailyAnswered) || {});
+    merged.minigames = Object.assign(base.minigames, (parsed && parsed.minigames) || {});
+    merged.srs = Object.assign({}, (parsed && parsed.srs) || {});
+    merged.srsMasteredTotal = Number((parsed && parsed.srsMasteredTotal) || 0);
+    merged.favorites = Array.isArray(parsed && parsed.favorites) ? parsed.favorites.slice() : [];
+    merged.notes = Array.isArray(parsed && parsed.notes) ? parsed.notes.slice() : [];
+    merged.libraryAreasRead = Array.isArray(parsed && parsed.libraryAreasRead) ? parsed.libraryAreasRead.slice() : [];
+    merged.studiedTopics = Array.isArray(parsed && parsed.studiedTopics) ? parsed.studiedTopics.slice() : [];
+    merged.examsCompleted = Number((parsed && parsed.examsCompleted) || 0);
+    merged.examHistory = Array.isArray(parsed && parsed.examHistory) ? parsed.examHistory.slice(0, 30) : [];
+    merged.examConfig = normalizeExamConfig(parsed && parsed.examConfig, base.examConfig);
+    merged.cases = Object.assign({}, (parsed && parsed.cases) || {});
+    merged.lightning = Object.assign(base.lightning, (parsed && parsed.lightning) || {});
+    merged.lightning.bestByArea = Object.assign({}, (parsed && parsed.lightning && parsed.lightning.bestByArea) || {});
+    merged.flashcardsSrs = Object.assign({}, (parsed && parsed.flashcardsSrs) || {});
+    merged.flashcardsReviewedTotal = Number((parsed && parsed.flashcardsReviewedTotal) || 0);
+    merged.achievements = Array.isArray(parsed && parsed.achievements) ? parsed.achievements.slice() : [];
+    if (parsed && typeof parsed.onboardingCompleted === "boolean") {
+      merged.onboardingCompleted = parsed.onboardingCompleted;
+    } else if (parsed && ((parsed.totalAnswered || 0) > 0 || (Array.isArray(parsed.notes) && parsed.notes.length > 0))) {
+      merged.onboardingCompleted = true;
+    } else {
+      merged.onboardingCompleted = false;
+    }
+    cleanMasteredAndPruneSrs(merged);
+    return merged;
+  }
+
+  function getStorageKey() {
+    if (window.PsicoQuest.Auth && typeof window.PsicoQuest.Auth.getStateStorageKey === "function") {
+      return window.PsicoQuest.Auth.getStateStorageKey();
+    }
+    return STORAGE_KEY;
+  }
+
   function loadState() {
     try {
-      let raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        // Migrate smoothly from v1 if present
+      const key = getStorageKey();
+      let raw = localStorage.getItem(key);
+      if (!raw && key === STORAGE_KEY) {
+        // Migrate smoothly from v1 if present (guest mode only)
         raw = localStorage.getItem(LEGACY_KEY);
       }
-      if (!raw) return defaultState();
+      if (!raw) {
+        const fresh = defaultState();
+        const activeAcc = window.PsicoQuest.Auth && window.PsicoQuest.Auth.getActiveAccount();
+        if (activeAcc && activeAcc.displayName) {
+          fresh.profile.name = activeAcc.displayName;
+        }
+        return fresh;
+      }
       const parsed = JSON.parse(raw);
-      const base = defaultState();
-      const merged = Object.assign(base, parsed);
-      merged.profile = Object.assign(base.profile, parsed.profile || {});
-      merged.minigames = Object.assign(base.minigames, parsed.minigames || {});
-      merged.srs = parsed.srs || {};
-      merged.favorites = Array.isArray(parsed.favorites) ? parsed.favorites : [];
-      merged.notes = Array.isArray(parsed.notes) ? parsed.notes : [];
-      merged.libraryAreasRead = Array.isArray(parsed.libraryAreasRead) ? parsed.libraryAreasRead : [];
-      merged.studiedTopics = Array.isArray(parsed.studiedTopics) ? parsed.studiedTopics : [];
-      merged.examsCompleted = parsed.examsCompleted || 0;
-      merged.cases = parsed.cases || {};
-      merged.lightning = Object.assign(base.lightning, parsed.lightning || {});
-      merged.lightning.bestByArea = Object.assign({}, (parsed.lightning && parsed.lightning.bestByArea) || {});
-      merged.flashcardsSrs = parsed.flashcardsSrs || {};
-      merged.flashcardsReviewedTotal = parsed.flashcardsReviewedTotal || 0;
-      merged.achievements = Array.isArray(parsed.achievements) ? parsed.achievements : [];
-      return merged;
+      return mergeParsedState(parsed);
     } catch (e) {
       return defaultState();
     }
   }
 
+  function saveExamConfig(state, config) {
+    state.examConfig = normalizeExamConfig(config, state.examConfig);
+    saveState(state);
+    return state.examConfig;
+  }
+
+  function recordExamHistory(state, entry) {
+    state.examHistory = Array.isArray(state.examHistory) ? state.examHistory : [];
+    state.examHistory.unshift({
+      id: "exam-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+      date: getTodayKey(),
+      timestamp: Date.now(),
+      correctCount: entry.correctCount || 0,
+      totalCount: entry.totalCount || 0,
+      pct: entry.totalCount ? Math.round((entry.correctCount / entry.totalCount) * 100) : 0,
+      durationSeconds: typeof entry.durationSeconds === "number" ? Math.max(0, entry.durationSeconds) : null,
+      proofMode: Boolean(entry.proofMode),
+      areas: Array.isArray(entry.areas) ? entry.areas : [],
+      topics: Array.isArray(entry.topics) ? entry.topics : []
+    });
+    if (state.examHistory.length > 30) {
+      state.examHistory = state.examHistory.slice(0, 30);
+    }
+    saveState(state);
+  }
+
   function saveState(state) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(getStorageKey(), JSON.stringify(state));
     } catch (e) {
       // ignore storage errors
+    }
+    if (window.PsicoQuest.Auth && typeof window.PsicoQuest.Auth.scheduleCloudSync === "function") {
+      window.PsicoQuest.Auth.scheduleCloudSync(state);
     }
   }
 
@@ -633,19 +765,90 @@
   }
 
   /* ========================================================================
-     SRS (Spaced Repetition Error Notebook)
+     SRS (Spaced Repetition Error Notebook — capped to last 30 errors)
      ======================================================================== */
+  function getSrsTimestamp(rec) {
+    if (!rec) return 0;
+    if (typeof rec.recordedAt === "number" && Number.isFinite(rec.recordedAt)) return rec.recordedAt;
+    if (rec.lastReviewed) {
+      const parsed = Date.parse(rec.lastReviewed);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+    return 0;
+  }
+
+  function cleanMasteredAndPruneSrs(state) {
+    const srs = state && state.srs ? state.srs : {};
+    let cleaned = 0;
+    for (const [qid, rec] of Object.entries(srs)) {
+      if (rec && (rec.box || 0) >= 4) {
+        delete srs[qid];
+        cleaned++;
+      }
+    }
+    if (cleaned > 0) {
+      state.srsMasteredTotal = (state.srsMasteredTotal || 0) + cleaned;
+    }
+    pruneSrsErrors(state);
+  }
+
+  function pruneSrsErrors(state) {
+    const srs = state && state.srs ? state.srs : {};
+    const entries = Object.entries(srs);
+    if (entries.length <= MAX_SRS_ERRORS) return;
+    entries.sort((a, b) => getSrsTimestamp(b[1]) - getSrsTimestamp(a[1]));
+    const trimmed = {};
+    for (const [qid, rec] of entries.slice(0, MAX_SRS_ERRORS)) {
+      trimmed[qid] = rec;
+    }
+    state.srs = trimmed;
+  }
+
   function registerSrsError(state, questionId, levelId, approachId) {
     const today = getTodayKey();
     const prev = state.srs[questionId];
+    srsOrderSeq = (srsOrderSeq + 1) % 1000;
     state.srs[questionId] = {
       levelId: levelId || (prev && prev.levelId) || null,
       approachId: approachId || (prev && prev.approachId) || null,
       box: 0,
       nextReviewDate: today,
       wrongCount: ((prev && prev.wrongCount) || 0) + 1,
-      lastReviewed: today
+      lastReviewed: today,
+      recordedAt: Date.now() * 1000 + srsOrderSeq
     };
+    cleanMasteredAndPruneSrs(state);
+  }
+
+  function removeSrsError(state, questionId) {
+    if (state.srs && state.srs[questionId]) {
+      delete state.srs[questionId];
+      saveState(state);
+    }
+  }
+
+  function getSrsItems(state, areaFilter) {
+    const today = getTodayKey();
+    const entries = Object.entries(state.srs || {});
+    entries.sort((a, b) => getSrsTimestamp(b[1]) - getSrsTimestamp(a[1]));
+    const out = [];
+    for (const [qid, rec] of entries.slice(0, MAX_SRS_ERRORS)) {
+      if ((rec.box || 0) >= 4) continue;
+      const found = findQuestionById(qid);
+      if (!found) continue;
+      if (areaFilter && areaFilter !== "all" && found.approach.id !== areaFilter) continue;
+      let status = "due";
+      if (rec.nextReviewDate && rec.nextReviewDate > today) status = "scheduled";
+      out.push({
+        questionId: qid,
+        rec,
+        status,
+        question: found.question,
+        level: found.level,
+        approach: found.approach
+      });
+    }
+    return out;
   }
 
   function registerSrsSuccess(state, questionId) {
@@ -653,11 +856,13 @@
     if (!rec) return;
     const today = getTodayKey();
     const nextBox = Math.min(4, (rec.box || 0) + 1);
-    rec.box = nextBox;
-    rec.lastReviewed = today;
     if (nextBox >= 4) {
-      rec.nextReviewDate = null; // Mastered!
+      // Auto-clear mastered error to keep the 30-error window dedicated to active mistakes
+      delete state.srs[questionId];
+      state.srsMasteredTotal = (state.srsMasteredTotal || 0) + 1;
     } else {
+      rec.box = nextBox;
+      rec.lastReviewed = today;
       rec.nextReviewDate = addDaysToDateKey(today, SRS_INTERVALS[nextBox] || 1);
     }
   }
@@ -667,12 +872,10 @@
     const entries = Object.entries(state.srs || {});
     let dueCount = 0;
     let scheduledCount = 0;
-    let masteredCount = 0;
 
     for (const [, rec] of entries) {
-      if ((rec.box || 0) >= 4) {
-        masteredCount++;
-      } else if (!rec.nextReviewDate || rec.nextReviewDate <= today) {
+      if ((rec.box || 0) >= 4) continue;
+      if (!rec.nextReviewDate || rec.nextReviewDate <= today) {
         dueCount++;
       } else {
         scheduledCount++;
@@ -680,10 +883,11 @@
     }
 
     return {
-      total: entries.length,
+      total: dueCount + scheduledCount,
+      limit: MAX_SRS_ERRORS,
       dueCount,
       scheduledCount,
-      masteredCount
+      masteredCount: state.srsMasteredTotal || 0
     };
   }
 
@@ -694,8 +898,9 @@
     const upcoming = entries.filter(([, rec]) => rec.nextReviewDate && rec.nextReviewDate > today);
 
     const list = includeScheduled ? [...shuffle(due), ...shuffle(upcoming)] : shuffle(due);
+    const maxItems = includeScheduled ? MAX_SRS_ERRORS : 15;
     const questions = [];
-    for (const [qid] of list.slice(0, 15)) {
+    for (const [qid] of list.slice(0, maxItems)) {
       const found = findQuestionById(qid);
       if (found) {
         questions.push(prepareQuestion(found.question, found.approach, found.level));
@@ -773,16 +978,45 @@
   }
 
   /* ========================================================================
-     Custom Exam / Simulado Builder
+     Custom Exam / Simulado Builder (with optional specific theory/level filter)
      ======================================================================== */
+  function getSelectedLevelsForArea(app, config) {
+    const byArea = config && config.levelIdsByArea;
+    if (byArea && Array.isArray(byArea[app.id]) && byArea[app.id].length > 0) {
+      const allowed = new Set(byArea[app.id]);
+      const matched = app.levels.filter((l) => allowed.has(l.id));
+      if (matched.length > 0) return matched;
+    }
+    return app.levels;
+  }
+
+  function estimateCustomExamPool(config) {
+    const areas = (window.PsicoQuest.APPROACHES || []).filter((a) => (config.areaIds || []).includes(a.id));
+    let totalAvailable = 0;
+    let selectedLevelsCount = 0;
+    for (const app of areas) {
+      const levels = getSelectedLevelsForArea(app, config);
+      selectedLevelsCount += levels.length;
+      for (const lvl of levels) {
+        const loaded = getQuestionsForLevel(lvl.id);
+        totalAvailable += loaded.length > 0 ? loaded.length : (lvl.poolSize || 24);
+      }
+    }
+    return {
+      totalAvailable,
+      selectedLevelsCount,
+      areaCount: areas.length
+    };
+  }
+
   function buildCustomExam(state, config) {
-    // config: { areaIds: [], count: 15|30|50, difficulty: 'adaptativo'|'misto'|'facil'|'medio'|'dificil' }
+    // config: { areaIds: [], levelIdsByArea?: { [areaId]: string[] }, count: 15|30|50, difficulty: 'adaptativo'|'misto'|'facil'|'medio'|'dificil' }
     const areas = (window.PsicoQuest.APPROACHES || []).filter((a) => config.areaIds.includes(a.id));
     if (!areas.length) return [];
     const count = config.count || 15;
     const diffPref = config.difficulty || "misto";
 
-    // Gather pool per area
+    // Gather pool per area (respecting specific theories/levels if chosen)
     const perArea = Math.max(1, Math.floor(count / areas.length));
     let remainder = count - perArea * areas.length;
     const chosen = [];
@@ -793,8 +1027,39 @@
       const target = perArea + (remainder > 0 ? 1 : 0);
       if (remainder > 0) remainder--;
 
+      const selectedLevels = getSelectedLevelsForArea(app, config);
+      const isCustomLevels =
+        config.levelIdsByArea &&
+        Array.isArray(config.levelIdsByArea[app.id]) &&
+        config.levelIdsByArea[app.id].length > 0;
+
+      if (isCustomLevels && selectedLevels.length > 1) {
+        // Balance across the specifically chosen theories/topics within this area
+        const perLevel = Math.max(1, Math.floor(target / selectedLevels.length));
+        let lvlRem = Math.max(0, target - perLevel * selectedLevels.length);
+        for (const lvl of shuffle(selectedLevels)) {
+          const lvlTarget = perLevel + (lvlRem > 0 ? 1 : 0);
+          if (lvlRem > 0) lvlRem--;
+          const lvlItems = getQuestionsForLevel(lvl.id).map((q) => ({ q, level: lvl, approach: app }));
+          let filtered = lvlItems;
+          if (diffPref === "facil" || diffPref === "medio" || diffPref === "dificil") {
+            const exact = lvlItems.filter((it) => (it.q.difficulty || "medio") === diffPref);
+            filtered = exact.length >= lvlTarget ? exact : lvlItems;
+          }
+          let taken = 0;
+          for (const it of shuffle(filtered)) {
+            if (taken >= lvlTarget || chosen.length >= count) break;
+            if (!usedIds.has(it.q.id)) {
+              usedIds.add(it.q.id);
+              chosen.push(prepareQuestion(it.q, it.approach, it.level));
+              taken++;
+            }
+          }
+        }
+      }
+
       const items = [];
-      for (const lvl of app.levels) {
+      for (const lvl of selectedLevels) {
         const qs = getQuestionsForLevel(lvl.id);
         for (const q of qs) items.push({ q, level: lvl, approach: app });
       }
@@ -814,11 +1079,12 @@
       }
     }
 
-    // Top-up if any area had fewer questions than target
+    // Top-up if any area had fewer questions than target (strictly within selected levels!)
     if (chosen.length < count) {
       const allRest = [];
       for (const app of areas) {
-        for (const lvl of app.levels) {
+        const selectedLevels = getSelectedLevelsForArea(app, config);
+        for (const lvl of selectedLevels) {
           for (const q of getQuestionsForLevel(lvl.id)) {
             if (!usedIds.has(q.id)) allRest.push({ q, level: lvl, approach: app });
           }
@@ -928,6 +1194,8 @@
 
     state.totalAnswered = (state.totalAnswered || 0) + runInfo.totalCount;
     state.totalCorrect = (state.totalCorrect || 0) + runInfo.correctCount;
+    state.dailyAnswered = state.dailyAnswered || {};
+    state.dailyAnswered[today] = (state.dailyAnswered[today] || 0) + runInfo.totalCount;
 
     const accuracy = runInfo.totalCount > 0 ? runInfo.correctCount / runInfo.totalCount : 0;
     if (accuracy === 1 && runInfo.totalCount >= 5) {
@@ -999,6 +1267,7 @@
         if (newlyMissedSet.has(qid)) missedSet.add(qid);
         else missedSet.delete(qid);
       }
+      state.lastLevelId = runInfo.levelId;
       state.levels[runInfo.levelId] = {
         plays: (prev.plays || 0) + 1,
         bestScore: Math.max(prev.bestScore || 0, runInfo.correctCount),
@@ -1467,6 +1736,9 @@
     state.lightning.bestByArea[key] = Math.max(state.lightning.bestByArea[key] || 0, score);
     state.totalAnswered = (state.totalAnswered || 0) + answered;
     state.totalCorrect = (state.totalCorrect || 0) + score;
+    const todayKey = getTodayKey();
+    state.dailyAnswered = state.dailyAnswered || {};
+    state.dailyAnswered[todayKey] = (state.dailyAnswered[todayKey] || 0) + answered;
 
     const earnedXp = score * 10 + 25;
     state.xp = (state.xp || 0) + earnedXp;
@@ -1537,6 +1809,53 @@
     }
 
     return cards;
+  }
+
+  function getDueFlashcardsCount(state) {
+    const today = getTodayKey();
+    const srs = (state && state.flashcardsSrs) || {};
+    let dueCount = 0;
+    for (const rec of Object.values(srs)) {
+      if (rec && (rec.box || 0) < 3 && rec.nextReviewDate && rec.nextReviewDate <= today) {
+        dueCount++;
+      }
+    }
+    return dueCount;
+  }
+
+  function getRecommendedNextLevel(state) {
+    const approaches = window.PsicoQuest.APPROACHES || [];
+    if (state && state.lastLevelId) {
+      for (const app of approaches) {
+        const idx = app.levels.findIndex((l) => l.id === state.lastLevelId);
+        if (idx >= 0) {
+          const curProg = state.levels && state.levels[state.lastLevelId];
+          if (!curProg || (curProg.bestScore || 0) < Math.ceil((curProg.bestTotal || 15) * 0.7)) {
+            return { approach: app, level: app.levels[idx], reasonKey: "recContinue" };
+          }
+          const nextInArea = app.levels
+            .slice(idx + 1)
+            .find((l) => !(state.levels && state.levels[l.id] && state.levels[l.id].plays > 0));
+          if (nextInArea) {
+            return { approach: app, level: nextInArea, reasonKey: "recNextInArea" };
+          }
+        }
+      }
+    }
+    for (const app of approaches) {
+      const firstUnplayed = app.levels.find((l) => !(state && state.levels && state.levels[l.id] && state.levels[l.id].plays > 0));
+      if (firstUnplayed) {
+        return {
+          approach: app,
+          level: firstUnplayed,
+          reasonKey: state && state.totalAnswered > 0 ? "recNextSuggested" : "recStartBase"
+        };
+      }
+    }
+    const firstApp = approaches[0];
+    return firstApp && firstApp.levels[0]
+      ? { approach: firstApp, level: firstApp.levels[0], reasonKey: "recReviewTrail" }
+      : null;
   }
 
   function getFlashcardStats(state, areaId) {
@@ -1676,6 +1995,10 @@
 
   function resetProgress() {
     const fresh = defaultState();
+    const activeAcc = window.PsicoQuest.Auth && window.PsicoQuest.Auth.getActiveAccount();
+    if (activeAcc && activeAcc.displayName) {
+      fresh.profile.name = activeAcc.displayName;
+    }
     saveState(fresh);
     return fresh;
   }
@@ -1686,6 +2009,11 @@
     ACHIEVEMENTS,
     loadState,
     saveState,
+    mergeParsedState,
+    createFreshState: defaultState,
+    saveExamConfig,
+    recordExamHistory,
+    estimateCustomExamPool,
     resetProgress,
     getTodayKey,
     getPlayerLevel,
@@ -1696,7 +2024,10 @@
     findQuestionById,
     buildLevelRun,
     buildDailyRun,
+    MAX_SRS_ERRORS,
     getSrsSummary,
+    getSrsItems,
+    removeSrsError,
     buildSrsRun,
     isFavorite,
     toggleFavorite,
@@ -1716,6 +2047,8 @@
     buildLightningPool,
     recordLightningResult,
     getAllFlashcards,
+    getDueFlashcardsCount,
+    getRecommendedNextLevel,
     getFlashcardStats,
     buildFlashcardSession,
     recordFlashcardReview,

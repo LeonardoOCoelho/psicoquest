@@ -3,9 +3,10 @@
 
   let ctx = null;
   let enabled = true;
+  let masterVolume = 0.8;
 
   function getCtx() {
-    if (!enabled) return null;
+    if (!enabled || masterVolume <= 0) return null;
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
@@ -23,10 +24,11 @@
     const now = c.currentTime + (startOffset || 0);
     const osc = c.createOscillator();
     const gain = c.createGain();
+    const scaled = Math.max(0.0002, (volume || 0.08) * masterVolume);
     osc.type = type || "sine";
     osc.frequency.setValueAtTime(freq, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(volume || 0.08, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(scaled, now + 0.018);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(c.destination);
@@ -40,6 +42,14 @@
     },
     isEnabled() {
       return enabled;
+    },
+    setVolume(pctOrUnit) {
+      const num = Number(pctOrUnit);
+      if (Number.isNaN(num)) return;
+      masterVolume = num > 1 ? Math.max(0, Math.min(1, num / 100)) : Math.max(0, Math.min(1, num));
+    },
+    getVolume() {
+      return Math.round(masterVolume * 100);
     },
     correct() {
       playTone(523.25, 0, 0.14, 0.07, "sine");      // C5

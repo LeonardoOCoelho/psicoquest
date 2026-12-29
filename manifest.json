@@ -1,0 +1,19 @@
+{
+  "name": "PsicoQuest — Plataforma de Estudos em Psicologia",
+  "short_name": "PsicoQuest",
+  "description": "Plataforma web gamificada para estudos de Psicologia em português com trilhas, simulados, flashcards SRS, caderno de estudos e biblioteca.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f8fc",
+  "theme_color": "#3B63D4",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

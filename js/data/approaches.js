@@ -449,4 +449,21 @@
       ]
     }
   ];
+
+  // Reorder areas into progressive curriculum order across the 4 formative axes
+  const CURRICULUM_ORDER = [
+    // Eixo 1: Fundamentos & Bases Científicas
+    "ppb", "desenvolvimento", "neuropsicologia", "pesquisa",
+    // Eixo 2: Abordagens Psicoterapêuticas
+    "psicanalise", "behaviorismo", "tcc", "humanismo", "jung", "sistemica",
+    // Eixo 3: Clínica, Avaliação & Saúde Pública
+    "psicopatologia", "avaliacao", "hospitalar", "saude_etica",
+    // Eixo 4: Sociedade, Educação, Trabalho & Campos Aplicados
+    "social", "escolar", "pot", "juridica", "esporte"
+  ];
+  window.PsicoQuest.APPROACHES.sort((a, b) => {
+    const ia = CURRICULUM_ORDER.indexOf(a.id);
+    const ib = CURRICULUM_ORDER.indexOf(b.id);
+    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+  });
 })();
