@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PsicoQuest — Plataforma Completa de Estudos em Psicologia</title>
+  <meta name="description" content="Aprenda psicologia jogando: 19 áreas (incluindo Psicologia Hospitalar, Jurídica & Forense, Institucional & Trabalho, Psicofarmacologia e Fases do Desenvolvimento de Papalia), Modo Relâmpago 60s, Flashcards SRS, simulados, caderno de estudos e biblioteca com modos Reduzido e Completo." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <div class="loading-splash">
+      <div class="loading-spinner"></div>
+      <p>Carregando PsicoQuest...</p>
+    </div>
+  </div>
+  <div id="search-modal-root"></div>
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Core boot scripts (remaining ~50 data bundles lazy-loaded on demand via js/loader.js) -->
+  <script defer src="js/data/approaches.js"></script>
+  <script defer src="js/sound.js"></script>
+  <script defer src="js/loader.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
