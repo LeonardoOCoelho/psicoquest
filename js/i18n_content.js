@@ -638,13 +638,124 @@
     return raw;
   }
 
+  const DAILY_MISSIONS = {
+    "easy-answer-10": {
+      en: { title: "Mental Warm-Up", desc: "Answer 10 questions in any quiz mode today." },
+      es: { title: "Calentamiento Mental", desc: "Responde 10 preguntas en cualquier modo de cuestionario hoy." }
+    },
+    "easy-correct-8": {
+      en: { title: "Sharp Aim", desc: "Get 8 correct answers today in any activity." },
+      es: { title: "Buena Puntería", desc: "Acierta 8 preguntas hoy en cualquier actividad." }
+    },
+    "easy-flashcards-5": {
+      en: { title: "Active Recall", desc: "Review 5 technical-term Flashcards today." },
+      es: { title: "Memoria Activa", desc: "Repasa 5 Tarjetas de términos técnicos hoy." }
+    },
+    "easy-create-note": {
+      en: { title: "Living Notebook", desc: "Create 1 personal note in the Study Notebook today." },
+      es: { title: "Cuaderno Vivo", desc: "Crea 1 nota personal en el Cuaderno de Estudios hoy." }
+    },
+    "easy-favorite-2": {
+      en: { title: "Question Curator", desc: "Bookmark 2 important questions while studying today." },
+      es: { title: "Curador de Preguntas", desc: "Marca 2 preguntas importantes como favoritas hoy." }
+    },
+    "easy-lightning-1": {
+      en: { title: "One-Minute Sprint", desc: "Complete 1 round of 60s Lightning Mode today." },
+      es: { title: "Sprint de 1 Minuto", desc: "Completa 1 ronda del Modo Relámpago (60s) hoy." }
+    },
+    "easy-study-topic": {
+      en: { title: "Focused Reading", desc: "Mark 1 guide or summary as studied in the Library today." },
+      es: { title: "Lectura Enfocada", desc: "Marca 1 guía o resumen como estudiado en la Biblioteca hoy." }
+    },
+    "easy-minigame-1": {
+      en: { title: "Clinical Ear", desc: "Finish 1 round of the 'Which Approach Said That?' minigame today." },
+      es: { title: "Oído Clínico", desc: "Completa 1 ronda del minijuego '¿Qué enfoque dijo esto?' hoy." }
+    },
+    "med-answer-25": {
+      en: { title: "Steady Pace", desc: "Answer 25 total questions across any mode today." },
+      es: { title: "Ritmo Constante", desc: "Responde 25 preguntas en total hoy en cualquier modo." }
+    },
+    "med-high-acc": {
+      en: { title: "Solid Accuracy", desc: "Finish 1 round (10+ questions) with at least 80% accuracy today." },
+      es: { title: "Precisión Sólida", desc: "Completa 1 ronda (10+ preguntas) con al menos 80% de acierto hoy." }
+    },
+    "med-hard-5": {
+      en: { title: "Fearless Learner", desc: "Answer 5 Hard-level questions correctly today." },
+      es: { title: "Sin Miedo a lo Difícil", desc: "Acierta 5 preguntas de nivel Difícil hoy." }
+    },
+    "med-flashcards-15": {
+      en: { title: "Card Session", desc: "Review 15 Flashcards in spaced repetition today." },
+      es: { title: "Sesión de Tarjetas", desc: "Repasa 15 Tarjetas en el sistema de repetición espaciada hoy." }
+    },
+    "med-lightning-8": {
+      en: { title: "Speed & Focus", desc: "Score 8 or more in a single 60s Lightning round today." },
+      es: { title: "Velocidad y Enfoque", desc: "Logra 8 o más aciertos en una sola ronda de Relámpago (60s) hoy." }
+    },
+    "med-case-1": {
+      en: { title: "Clinical Session", desc: "Finish 1 full Clinical Case (5 turns) in the Simulator today." },
+      es: { title: "Sesión Clínica", desc: "Finaliza 1 Caso Clínico completo (5 turnos) en el Simulador hoy." }
+    },
+    "med-exam-1": {
+      en: { title: "Exam Practice", desc: "Complete 1 Custom Mock Exam today." },
+      es: { title: "Práctica de Examen", desc: "Completa 1 Simulacro Personalizado hoy." }
+    },
+    "med-variety-3": {
+      en: { title: "Versatile Student", desc: "Use 3 different study formats today (Quiz, Flashcards, Library, Lightning, Notebook, or Case)." },
+      es: { title: "Estudiante Versátil", desc: "Usa 3 formatos diferentes de estudio hoy (Quiz, Tarjetas, Biblioteca, Relámpago, Cuaderno o Caso)." }
+    },
+    "hard-answer-50": {
+      en: { title: "Daily Marathon", desc: "Answer 50 total questions in a single day." },
+      es: { title: "Maratón Diario", desc: "Responde 50 preguntas en total en un solo día." }
+    },
+    "hard-correct-40": {
+      en: { title: "High-Volume Mastery", desc: "Accumulate 40 correct answers over today." },
+      es: { title: "Dominio en Volumen", desc: "Acumula 40 aciertos a lo largo del día de hoy." }
+    },
+    "hard-perfect-run": {
+      en: { title: "Flawless Score", desc: "Get 100% accuracy on a complete round today." },
+      es: { title: "Puntuación Perfecta", desc: "Acierta el 100% de las preguntas en una ronda completa hoy." }
+    },
+    "hard-hard-12": {
+      en: { title: "Hard-Mode Master", desc: "Answer 12 Hard-level questions correctly today." },
+      es: { title: "Maestro del Nivel Difícil", desc: "Acierta 12 preguntas de nivel Difícil hoy." }
+    },
+    "hard-lightning-12": {
+      en: { title: "Lightning Reflex", desc: "Reach 12 or more correct answers in a single 60s Lightning round today." },
+      es: { title: "Reflejo Relámpago", desc: "Alcanza 12 o más aciertos en una sola ronda de Relámpago (60s) hoy." }
+    },
+    "hard-exam-proof": {
+      en: { title: "Real Exam Simulation", desc: "Complete 1 Custom Mock Exam in Exam Mode (feedback only at the end) today." },
+      es: { title: "Simulación Real", desc: "Completa 1 Simulacro Personalizado en Modo Examen (retroalimentación al final) hoy." }
+    },
+    "hard-flashcards-30": {
+      en: { title: "Unshakable Memory", desc: "Review 30 technical-term Flashcards today." },
+      es: { title: "Memoria Inquebrantable", desc: "Repasa 30 Tarjetas de términos técnicos hoy." }
+    },
+    "hard-variety-5": {
+      en: { title: "Full Study Day", desc: "Practice across 5 different study formats in the same day." },
+      es: { title: "Día Completo", desc: "Practica en 5 formatos diferentes de estudio en el mismo día." }
+    }
+  };
+
+  function localizeMission(lang, mission) {
+    if (!mission) return { title: "", desc: "" };
+    const l = normalizeLang(lang);
+    const entry = l !== "pt-BR" && DAILY_MISSIONS[mission.id] && DAILY_MISSIONS[mission.id][l];
+    return {
+      title: entry ? entry.title : mission.title,
+      desc: entry ? entry.desc : mission.desc
+    };
+  }
+
   window.PsicoQuest.I18N.CONTENT = {
     ACHIEVEMENTS,
     AREAS,
-    LEVELS
+    LEVELS,
+    DAILY_MISSIONS
   };
   window.PsicoQuest.I18N.localizeAchievement = localizeAchievement;
   window.PsicoQuest.I18N.localizeArea = localizeArea;
   window.PsicoQuest.I18N.localizeLevelTitle = localizeLevelTitle;
   window.PsicoQuest.I18N.localizeDisplayName = localizeDisplayName;
+  window.PsicoQuest.I18N.localizeMission = localizeMission;
 })();

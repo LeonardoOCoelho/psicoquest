@@ -95,10 +95,11 @@
   };
 
   window.PsicoQuest.Views.renderHome = function (ctx) {
-    const { PQ, Engine, ui, ICONS, escapeHtml, formatTodayPt, t, locArea, locLevel, locName } = ctx;
+    const { PQ, Engine, ui, ICONS, escapeHtml, formatTodayPt, t, locArea, locLevel, locName, locMission } = ctx;
     const st = ui.state;
     const pLvl = Engine.getPlayerLevel(st.xp || 0);
     const daily = Engine.getDailyStatus(st);
+    const dailyMissions = Engine.getTodayMissions(st);
     const srs = Engine.getSrsSummary(st);
     const dueFlashcards = Engine.getDueFlashcardsCount(st);
     const totalPendingReview = srs.dueCount + dueFlashcards;
@@ -198,6 +199,72 @@
                 })()
               : ""
           }
+        </section>
+
+        <!-- Bloco 1.5: Missões Diárias (3 dificuldades com recompensas de XP) -->
+        <section class="missions-section">
+          <div class="missions-head">
+            <div>
+              <h2 class="section-heading" style="margin:0 0 2px">🎯 ${escapeHtml(t("dailyMissionsHeading"))}</h2>
+              <p class="missions-sub">${escapeHtml(t("dailyMissionsSub"))}</p>
+            </div>
+            <div class="missions-head-badges">
+              <span class="badge ${dailyMissions.allCompleted ? "badge-facil" : "badge-adaptive"}">
+                ${escapeHtml(t("dailyMissionsProgress", { done: dailyMissions.completedCount, total: dailyMissions.totalCount }))}
+              </span>
+              <span class="badge ${dailyMissions.allCompleted ? "badge-facil" : "badge-neutral"}">
+                ${escapeHtml(dailyMissions.allCompleted ? t("dailyMissionsBonusDone", { xp: dailyMissions.allBonusXp }) : t("dailyMissionsBonusHint", { xp: dailyMissions.allBonusXp }))}
+              </span>
+            </div>
+          </div>
+
+          <div class="missions-grid">
+            ${dailyMissions.missions
+              .map((m) => {
+                const loc = locMission(m);
+                const diffLabel =
+                  m.difficulty === "facil"
+                    ? t("diffEasy")
+                    : m.difficulty === "dificil"
+                    ? t("diffHard")
+                    : t("dailyMissionsDiffMed");
+                const ctaAttr =
+                  m.ctaType === "flashcards"
+                    ? `data-start-flashcards="${m.ctaTarget || "all"}"`
+                    : `data-nav="${m.ctaTarget || "trails"}"`;
+                return `
+                  <article class="mission-card is-${m.difficulty} ${m.completed ? "is-done" : ""}">
+                    <div class="mission-card-top">
+                      <span class="badge badge-${m.difficulty}">${escapeHtml(diffLabel)}</span>
+                      <span class="mission-xp-pill">⚡ +${m.xp} XP</span>
+                    </div>
+
+                    <div class="mission-card-body">
+                      <div class="mission-icon">${m.icon}</div>
+                      <div>
+                        <h3>${escapeHtml(loc.title)}</h3>
+                        <p>${escapeHtml(loc.desc)}</p>
+                      </div>
+                    </div>
+
+                    <div class="mission-progress-wrap">
+                      <div class="mini-progress" style="height:7px">
+                        <div class="mini-progress-fill" style="width:${m.pct}%;--accent:${m.completed ? "var(--success)" : m.difficulty === "facil" ? "var(--success)" : m.difficulty === "dificil" ? "var(--danger)" : "var(--warning)"}"></div>
+                      </div>
+                      <div class="mission-card-foot">
+                        <span class="mission-counter">${m.current}/${m.target}</span>
+                        ${
+                          m.completed
+                            ? `<span class="mission-done-tag">${escapeHtml(t("dailyMissionsCompletedTag", { xp: m.xp }))}</span>`
+                            : `<button type="button" class="btn btn-ghost mission-go-btn" ${ctaAttr}>${escapeHtml(t("dailyMissionsGoBtn"))}</button>`
+                        }
+                      </div>
+                    </div>
+                  </article>
+                `;
+              })
+              .join("")}
+          </div>
         </section>
 
         <!-- Bloco 2: Revisão Inteligente Unificada (Erros SRS + Flashcards SRS + Caderno) -->

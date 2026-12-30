@@ -1,4 +1,4 @@
-const CACHE_NAME = "psicoquest-v2-offline-7";
+const CACHE_NAME = "psicoquest-v2-offline-14";
 const CORE_ASSETS = [
   "./",
   "./index.html",

@@ -184,6 +184,48 @@
     return modesPromise;
   }
 
+  // Per-area 50-question expansion bundles (always loaded AFTER base area files)
+  const AREA_EXPANSION_FILES = {
+    tcc: [
+      "js/data/expansions/tcc_teorias_50.js",
+      "js/data/expansions/tcc_problemas_50.js"
+    ],
+    psicanalise: ["js/data/expansions/psicanalise_50.js"],
+    behaviorismo: ["js/data/expansions/behaviorismo_50.js"],
+    humanismo: ["js/data/expansions/humanismo_50.js"],
+    jung: ["js/data/expansions/jung_50.js"],
+    sistemica: [
+      "js/data/expansions/sistemica_a_50.js",
+      "js/data/expansions/sistemica_b_50.js"
+    ],
+    ppb: ["js/data/expansions/ppb_50.js"],
+    desenvolvimento: [
+      "js/data/expansions/desenvolvimento_a_50.js",
+      "js/data/expansions/desenvolvimento_b_50.js"
+    ],
+    neuropsicologia: [
+      "js/data/expansions/neuropsicologia_a_50.js",
+      "js/data/expansions/neuropsicologia_b_50.js"
+    ],
+    pesquisa: ["js/data/expansions/pesquisa_50.js"],
+    psicopatologia: ["js/data/expansions/psicopatologia_50.js"],
+    avaliacao: ["js/data/expansions/avaliacao_50.js"],
+    hospitalar: ["js/data/expansions/hospitalar_50.js"],
+    saude_etica: ["js/data/expansions/saude_etica_50.js"],
+    social: ["js/data/expansions/social_50.js"],
+    escolar: ["js/data/expansions/escolar_50.js"],
+    pot: ["js/data/expansions/pot_50.js"],
+    juridica: ["js/data/expansions/juridica_50.js"],
+    esporte: ["js/data/expansions/esporte_50.js"]
+  };
+
+  function loadAreaQuestionBundles(areaId) {
+    const baseFiles = AREA_QUESTION_FILES[areaId] || [];
+    const expFiles = AREA_EXPANSION_FILES[areaId] || [];
+    if (!expFiles.length) return loadParallel(baseFiles);
+    return loadParallel(baseFiles).then(() => loadParallel(expFiles));
+  }
+
   function loadLevelQuestions(levelId, areaId) {
     if (levelId && LEVEL_QUESTION_FILES[levelId]) {
       const files = Array.isArray(LEVEL_QUESTION_FILES[levelId])
@@ -195,33 +237,42 @@
   }
 
   function loadAreaQuestions(areaId) {
-    const files = AREA_QUESTION_FILES[areaId] || [];
-    return Promise.all([loadParallel(files), loadModesAndInteractive(), loadLibraryArea(areaId)]);
+    return Promise.all([loadAreaQuestionBundles(areaId), loadModesAndInteractive(), loadLibraryArea(areaId)]);
   }
 
   function loadAreasQuestions(areaIds, levelIdsByArea) {
-    const files = [];
+    const baseFiles = [];
+    const expFiles = [];
     (areaIds || []).forEach((id) => {
       const specificLevels = levelIdsByArea && Array.isArray(levelIdsByArea[id]) && levelIdsByArea[id].length > 0 ? levelIdsByArea[id] : null;
       if (specificLevels && specificLevels.every((lid) => Boolean(LEVEL_QUESTION_FILES[lid]))) {
         specificLevels.forEach((lid) => {
           const entry = LEVEL_QUESTION_FILES[lid];
-          (Array.isArray(entry) ? entry : [entry]).forEach((f) => files.push(f));
+          (Array.isArray(entry) ? entry : [entry]).forEach((f) => baseFiles.push(f));
         });
       } else {
-        (AREA_QUESTION_FILES[id] || []).forEach((f) => files.push(f));
+        (AREA_QUESTION_FILES[id] || []).forEach((f) => baseFiles.push(f));
+        (AREA_EXPANSION_FILES[id] || []).forEach((f) => expFiles.push(f));
       }
     });
-    return Promise.all([loadParallel(files), loadModesAndInteractive()]);
+    const qPromise = expFiles.length
+      ? loadParallel(baseFiles).then(() => loadParallel(expFiles))
+      : loadParallel(baseFiles);
+    return Promise.all([qPromise, loadModesAndInteractive()]);
   }
 
   function loadAllQuestions() {
     if (!allQuestionsPromise) {
-      const allFiles = [];
+      const allBase = [];
+      const allExp = [];
       Object.keys(AREA_QUESTION_FILES).forEach((k) => {
-        AREA_QUESTION_FILES[k].forEach((f) => allFiles.push(f));
+        AREA_QUESTION_FILES[k].forEach((f) => allBase.push(f));
+        (AREA_EXPANSION_FILES[k] || []).forEach((f) => allExp.push(f));
       });
-      allQuestionsPromise = Promise.all([loadParallel(allFiles), loadModesAndInteractive()]);
+      const qPromise = allExp.length
+        ? loadParallel(allBase).then(() => loadParallel(allExp))
+        : loadParallel(allBase);
+      allQuestionsPromise = Promise.all([qPromise, loadModesAndInteractive()]);
     }
     return allQuestionsPromise;
   }
@@ -233,6 +284,7 @@
   window.PsicoQuest.Loader = {
     LEVEL_QUESTION_FILES,
     AREA_QUESTION_FILES,
+    AREA_EXPANSION_FILES,
     LIBRARY_CORE_FILES,
     LIBRARY_AREA_FILES,
     LIBRARY_TOPIC_FILES,

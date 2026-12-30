@@ -123,6 +123,14 @@
     return name || "Estudante de Psicologia";
   }
 
+  function locMission(mission) {
+    if (!mission) return { title: "", desc: "" };
+    if (PQ.I18N && typeof PQ.I18N.localizeMission === "function") {
+      return PQ.I18N.localizeMission(getLang(), mission);
+    }
+    return { title: mission.title, desc: mission.desc };
+  }
+
   const DIFF_LABELS = {
     facil: "Fácil",
     medio: "Médio",
@@ -306,6 +314,21 @@
     });
   }
 
+  function showMissionToasts(list) {
+    if (!list || !list.length) return;
+    Sound.achievement();
+    list.forEach((m, i) => {
+      setTimeout(() => {
+        if (m.isBonus) {
+          showStatusToast(m.icon || "🎁", t("dailyMissionsBonusToastLabel"), t("dailyMissionsBonusToastTitle", { xp: m.xp }));
+        } else {
+          const loc = locMission(m);
+          showStatusToast(m.icon || "🎯", t("dailyMissionsToastLabel"), `${loc.title} (+${m.xp} XP)`);
+        }
+      }, i * 550);
+    });
+  }
+
   function openConfirmModal(opts) {
     ui.confirmModal = {
       title: opts.title || "Confirmar ação",
@@ -358,7 +381,8 @@
       locArea,
       locLevel,
       locAch,
-      locName
+      locName,
+      locMission
     };
   }
 
@@ -464,6 +488,34 @@
         subtitle: locArea(meta.approach).name,
         adaptiveLabel: run.profile ? t("diffLabel_" + run.profile.label) : "",
         accentColor: meta.approach.color,
+        questions: run.questions,
+        currentIndex: 0,
+        selectedOption: null,
+        matchState: null,
+        answers: []
+      };
+      ui.view = "quiz";
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
+  function startAreaGeneral(approachId) {
+    const approach = Engine.getApproachById(approachId);
+    if (!approach) return;
+    const la = locArea(approach);
+    withLoading(Loader.loadAreaQuestions(approachId), `Carregando ${la.name}...`).then(() => {
+      const run = Engine.buildAreaGeneralRun(approachId, ui.state);
+      if (!run.questions.length) return;
+
+      ui.quiz = {
+        mode: "area-general",
+        levelId: `geral-${approachId}`,
+        approachId,
+        title: t("trailsGeneralTitle", { area: la.name }),
+        subtitle: la.fullName,
+        adaptiveLabel: run.profile ? t("diffLabel_" + run.profile.label) : "",
+        accentColor: approach.color,
         questions: run.questions,
         currentIndex: 0,
         selectedOption: null,
@@ -705,6 +757,7 @@
     lg.resultSummary = res;
     Sound.complete();
     showAchievementToasts(res.newAchievements);
+    showMissionToasts(res.completedMissions);
     render();
   }
 
@@ -750,6 +803,7 @@
       Sound.correct();
     }
     showAchievementToasts(res.newAchievements);
+    showMissionToasts(res.completedMissions);
     if (fc.index + 1 < fc.cards.length) {
       fc.index += 1;
       fc.flipped = false;
@@ -912,6 +966,7 @@
 
     const outcome = Engine.recordRunResult(ui.state, {
       mode: qz.mode,
+      proofMode: Boolean(qz.proofMode),
       levelId: qz.levelId,
       correctCount,
       totalCount,
@@ -949,6 +1004,7 @@
 
     Sound.complete();
     showAchievementToasts(outcome.newAchievements);
+    showMissionToasts(outcome.completedMissions);
 
     ui.lastResult = {
       mode: qz.mode,
@@ -1023,6 +1079,7 @@
       ac.earnedXp = res.earnedXp;
       Sound.complete();
       showAchievementToasts(res.newAchievements);
+      showMissionToasts(res.completedMissions);
       render();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -1140,6 +1197,7 @@
       mg.earnedXp = res.earnedXp;
       Sound.complete();
       showAchievementToasts(res.newAchievements);
+      showMissionToasts(res.completedMissions);
       render();
     }
   }
@@ -1172,6 +1230,7 @@
         mg.earnedXp = res.earnedXp;
         Sound.complete();
         showAchievementToasts(res.newAchievements);
+        showMissionToasts(res.completedMissions);
       }
       render();
     } else {
@@ -1314,7 +1373,7 @@
     }
 
     const target = e.target.closest(
-      "[data-action], [data-nav], [data-auth-tab], [data-onb-step], [data-set-theme], [data-set-palette], [data-set-lang], [data-set-font-size], [data-toggle-setting], [data-set-daily-goal], [data-filter-group], [data-select-trail-area], [data-filter-cat], [data-set-diff], [data-start-level], [data-open-library], [data-open-lib-topic], [data-lib-mode], [data-lib-read-mode], [data-lib-depth], [data-lib-topic], [data-lib-clear-topic], [data-toggle-studied], [data-save-lib-note], [data-toc-scroll], [data-start-lightning], [data-lightning-opt], [data-lightning-tf], [data-start-flashcards], [data-fc-flip], [data-fc-rate], [data-fc-open-lib], [data-select-option], [data-select-tf], [data-quiz-match-side], [data-quiz-jump], [data-review-filter], [data-practice-approach], [data-select-case], [data-glossary-filter], [data-start-case], [data-case-option], [data-start-match], [data-match-side], [data-mg-answer], [data-mg-tf], [data-set-avatar], [data-toggle-fav], [data-remove-srs], [data-srs-filter], [data-create-note-from-review], [data-create-note-from-q], [data-notebook-tab], [data-fav-filter], [data-note-filter], [data-edit-note], [data-delete-note], [data-exam-area], [data-exam-expand-area], [data-exam-level], [data-exam-level-preset], [data-exam-preset], [data-exam-count], [data-exam-diff], [data-exam-timer], [data-exam-proof], [data-case-filter], [data-search-level], [data-search-lib-area], [data-search-case], [data-search-glossary], [data-search-note]"
+      "[data-action], [data-nav], [data-auth-tab], [data-onb-step], [data-set-theme], [data-set-palette], [data-set-lang], [data-set-font-size], [data-toggle-setting], [data-set-daily-goal], [data-filter-group], [data-select-trail-area], [data-filter-cat], [data-set-diff], [data-start-level], [data-start-area-general], [data-open-library], [data-open-lib-topic], [data-lib-mode], [data-lib-read-mode], [data-lib-depth], [data-lib-topic], [data-lib-clear-topic], [data-toggle-studied], [data-save-lib-note], [data-toc-scroll], [data-start-lightning], [data-lightning-opt], [data-lightning-tf], [data-start-flashcards], [data-fc-flip], [data-fc-rate], [data-fc-open-lib], [data-select-option], [data-select-tf], [data-quiz-match-side], [data-quiz-jump], [data-review-filter], [data-practice-approach], [data-select-case], [data-glossary-filter], [data-start-case], [data-case-option], [data-start-match], [data-match-side], [data-mg-answer], [data-mg-tf], [data-set-avatar], [data-toggle-fav], [data-remove-srs], [data-srs-filter], [data-create-note-from-review], [data-create-note-from-q], [data-notebook-tab], [data-fav-filter], [data-note-filter], [data-edit-note], [data-delete-note], [data-exam-area], [data-exam-expand-area], [data-exam-level], [data-exam-level-preset], [data-exam-preset], [data-exam-count], [data-exam-diff], [data-exam-timer], [data-exam-proof], [data-case-filter], [data-search-level], [data-search-lib-area], [data-search-case], [data-search-glossary], [data-search-note]"
     );
     if (!target) return;
 
@@ -1525,6 +1584,7 @@
       ui.noteDraft = null;
       Sound.match();
       showAchievementToasts(res.newAchievements);
+      showMissionToasts(res.completedMissions);
       render();
       return;
     }
@@ -1835,6 +1895,12 @@
       return;
     }
 
+    const startGeneral = target.getAttribute("data-start-area-general");
+    if (startGeneral) {
+      startAreaGeneral(startGeneral);
+      return;
+    }
+
     const openLib = target.getAttribute("data-open-library");
     if (openLib) {
       withLoading(Loader.loadLibraryArea(openLib), "Abrindo manual na Biblioteca...").then(() => {
@@ -1876,6 +1942,7 @@
       const res = Engine.toggleStudiedTopic(ui.state, toggleStudied);
       if (res.studied) Sound.match();
       showAchievementToasts(res.newAchievements);
+      showMissionToasts(res.completedMissions);
       render();
       return;
     }
@@ -2104,6 +2171,7 @@
       const res = Engine.toggleFavorite(ui.state, favId);
       if (res.added) Sound.match();
       showAchievementToasts(res.newAchievements);
+      showMissionToasts(res.completedMissions);
       render();
       return;
     }

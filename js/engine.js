@@ -98,6 +98,7 @@
       lastLevelId: null,
       levels: {},
       daily: {},
+      dailyMissions: {},
       // SRS Notebook: { [questionId]: { levelId, approachId, box: 0..3, nextReviewDate, wrongCount, recordedAt } }
       srs: {},
       srsMasteredTotal: 0,
@@ -190,6 +191,7 @@
     merged.profile = Object.assign(base.profile, (parsed && parsed.profile) || {});
     merged.settings = Object.assign(base.settings, (parsed && parsed.settings) || {});
     merged.dailyAnswered = Object.assign({}, (parsed && parsed.dailyAnswered) || {});
+    merged.dailyMissions = Object.assign({}, (parsed && parsed.dailyMissions) || {});
     merged.minigames = Object.assign(base.minigames, (parsed && parsed.minigames) || {});
     merged.srs = Object.assign({}, (parsed && parsed.srs) || {});
     merged.srsMasteredTotal = Number((parsed && parsed.srsMasteredTotal) || 0);
@@ -460,27 +462,36 @@
     saude_etica: ["História, Ética & SUS"]
   };
 
-  function getTfCandidatesForLevel(levelId, approachId) {
+  function getTfCandidatesForLevel(levelId, approachId, strictLevelOnly) {
     const bank = window.PsicoQuest.TF_BANK || [];
-    const exact = bank.filter((it) => Array.isArray(it.levelIds) && it.levelIds.includes(levelId));
-    const sameArea = bank.filter(
-      (it) => it.approachId === approachId && (!Array.isArray(it.levelIds) || !it.levelIds.includes(levelId))
-    );
+    if (strictLevelOnly) {
+      // Specific modules only draw T/F items exclusive to that exact module (never cross-module items)
+      const exact = bank.filter(
+        (it) => Array.isArray(it.levelIds) && it.levelIds.length === 1 && it.levelIds[0] === levelId
+      );
+      return shuffle(exact);
+    }
+    // General area mode can draw all T/F items from the entire area + minigame statements for that area
+    const areaAll = bank.filter((it) => it.approachId === approachId);
     const mgTags = APPROACH_TO_TAGS[approachId] || [];
     const fromMinigames = ((window.PsicoQuest.MINIGAMES && window.PsicoQuest.MINIGAMES.trueOrMyth) || []).filter((t) =>
       mgTags.includes(t.tag)
     );
-    return [...shuffle(exact), ...shuffle(sameArea), ...shuffle(fromMinigames)];
+    return [...shuffle(areaAll), ...shuffle(fromMinigames)];
   }
 
-  function getMatchCandidatesForLevel(levelId, approachId) {
+  function getMatchCandidatesForLevel(levelId, approachId, strictLevelOnly) {
     const bank = window.PsicoQuest.MATCH_BANK || [];
-    const exact = bank.filter((it) => Array.isArray(it.levelIds) && it.levelIds.includes(levelId));
-    const sameArea = bank.filter(
-      (it) => it.approachId === approachId && (!Array.isArray(it.levelIds) || !it.levelIds.includes(levelId))
-    );
+    if (strictLevelOnly) {
+      // Specific modules only draw Match-Column items exclusive to that exact module (never comparative multi-module items)
+      const exact = bank.filter(
+        (it) => Array.isArray(it.levelIds) && it.levelIds.length === 1 && it.levelIds[0] === levelId
+      );
+      return shuffle(exact);
+    }
+    // General area mode can draw all Match-Column items from the entire area + synthesized area concepts
+    const areaAll = bank.filter((it) => it.approachId === approachId);
 
-    // Also synthesize fresh 3-pair matching cards from Library keyConcepts for that area
     const synth = [];
     const guide = ((window.PsicoQuest.LIBRARY && window.PsicoQuest.LIBRARY.approaches) || []).find(
       (g) => g.id === approachId
@@ -503,7 +514,7 @@
       }
     }
 
-    return [...shuffle(exact), ...shuffle(sameArea), ...synth];
+    return [...shuffle(areaAll), ...synth];
   }
 
   /**
@@ -668,20 +679,114 @@
     const progress = state.levels[levelId] || null;
     const profile = getAdaptiveProfile(state, meta.approach.id, totalCount);
 
-    // Draw up to 4 True/False and up to 4 Match-Column randomly per run!
-    const tfPool = getTfCandidatesForLevel(levelId, meta.approach.id);
-    const matchPool = getMatchCandidatesForLevel(levelId, meta.approach.id);
+    // Specific modules ONLY draw interactive items explicitly belonging to THIS module (strictLevelOnly = true)
+    const tfPool = getTfCandidatesForLevel(levelId, meta.approach.id, true);
+    const matchPool = getMatchCandidatesForLevel(levelId, meta.approach.id, true);
 
-    const tfWant = Math.min(4, tfPool.length, 2 + Math.floor(Math.random() * 3)); // 2 to 4 T/F
-    const matchWant = Math.min(4, matchPool.length, 2 + Math.floor(Math.random() * 3)); // 2 to 4 Match
+    const tfWant = Math.min(3, tfPool.length);
+    const matchWant = Math.min(2, matchPool.length);
     const tfChosen = tfPool.slice(0, tfWant).map((it) => prepareTfQuestion(it, meta.approach, meta.level));
     const matchChosen = matchPool.slice(0, matchWant).map((it) => prepareMatchQuestion(it, meta.approach, meta.level));
 
     const mcqNeed = Math.max(0, totalCount - tfChosen.length - matchChosen.length);
-    // Trails may repeat questions across runs, always shuffled in random order while honoring adaptive difficulty
     const mcqQuotas = getAdaptiveProfile(state, meta.approach.id, mcqNeed).quotas;
     const mcqSelected = selectWithDifficultyAndNovelty(mcqPool, mcqNeed, progress, mcqQuotas);
     const mcqChosen = mcqSelected.map((q) => prepareQuestion(q, meta.approach, meta.level));
+
+    return {
+      questions: shuffle([...mcqChosen, ...tfChosen, ...matchChosen]),
+      profile
+    };
+  }
+
+  /**
+   * Area General Mix: mixes MCQs, True/False, and Match-Column across ALL modules of an area.
+   */
+  function buildAreaGeneralRun(approachId, state) {
+    const approach = getApproachById(approachId);
+    if (!approach) return { questions: [], profile: null };
+    const totalCount = 15;
+    const generalKey = `geral-${approachId}`;
+    const progress = state.levels[generalKey] || null;
+    const profile = getAdaptiveProfile(state, approachId, totalCount);
+
+    // Area general mode can draw ALL T/F and Match items from the entire area
+    const tfPool = getTfCandidatesForLevel(null, approachId, false);
+    const matchPool = getMatchCandidatesForLevel(null, approachId, false);
+
+    const tfWant = Math.min(3, tfPool.length, 2 + Math.floor(Math.random() * 2));
+    const matchWant = Math.min(2, matchPool.length, 1 + Math.floor(Math.random() * 2));
+
+    const resolveItemLevel = (it) => {
+      if (Array.isArray(it.levelIds) && it.levelIds.length > 0) {
+        const found = approach.levels.find((l) => l.id === it.levelIds[0]);
+        if (found) return found;
+      }
+      return null;
+    };
+
+    const tfChosen = tfPool.slice(0, tfWant).map((it) => prepareTfQuestion(it, approach, resolveItemLevel(it)));
+    const matchChosen = matchPool.slice(0, matchWant).map((it) => prepareMatchQuestion(it, approach, resolveItemLevel(it)));
+
+    // Collect MCQs across ALL modules of this area while preserving each question's real source level
+    const levelByQuestionId = {};
+    const allMcqPool = [];
+    for (const lvl of approach.levels) {
+      const qs = getQuestionsForLevel(lvl.id);
+      for (const q of qs) {
+        levelByQuestionId[q.id] = lvl;
+        allMcqPool.push(q);
+      }
+    }
+
+    const mcqNeed = Math.max(0, totalCount - tfChosen.length - matchChosen.length);
+    const mcqQuotas = getAdaptiveProfile(state, approachId, mcqNeed).quotas;
+
+    // Balance across modules first: try picking up to 1-2 fresh questions per module before filling remaining
+    const chosenMcqs = [];
+    const chosenIds = new Set();
+    const shuffledLevels = shuffle(approach.levels);
+    const seenSet = new Set((progress && progress.seenIds) || []);
+    const lastRunSet = new Set((progress && progress.lastRunIds) || []);
+    const preferredDiff =
+      state.difficultyMode !== "adaptativo"
+        ? state.difficultyMode
+        : profile.tier === "avancado"
+        ? "dificil"
+        : profile.tier === "intermediario"
+        ? "medio"
+        : "facil";
+
+    for (const lvl of shuffledLevels) {
+      if (chosenMcqs.length >= mcqNeed) break;
+      const lvlQs = getQuestionsForLevel(lvl.id).filter((q) => !chosenIds.has(q.id));
+      if (!lvlQs.length) continue;
+      const ranked = shuffle(lvlQs).sort((a, b) => {
+        const aUnseen = seenSet.has(a.id) ? (lastRunSet.has(a.id) ? 2 : 1) : 0;
+        const bUnseen = seenSet.has(b.id) ? (lastRunSet.has(b.id) ? 2 : 1) : 0;
+        if (aUnseen !== bUnseen) return aUnseen - bUnseen;
+        const aDiff = (a.difficulty || "medio") === preferredDiff ? 0 : 1;
+        const bDiff = (b.difficulty || "medio") === preferredDiff ? 0 : 1;
+        return aDiff - bDiff;
+      });
+      chosenMcqs.push(ranked[0]);
+      chosenIds.add(ranked[0].id);
+    }
+
+    if (chosenMcqs.length < mcqNeed) {
+      const remainingPool = allMcqPool.filter((q) => !chosenIds.has(q.id));
+      const extra = selectWithDifficultyAndNovelty(remainingPool, mcqNeed - chosenMcqs.length, progress, mcqQuotas);
+      for (const q of extra) {
+        if (!chosenIds.has(q.id)) {
+          chosenMcqs.push(q);
+          chosenIds.add(q.id);
+        }
+      }
+    }
+
+    const mcqChosen = chosenMcqs
+      .slice(0, mcqNeed)
+      .map((q) => prepareQuestion(q, approach, levelByQuestionId[q.id] || null));
 
     return {
       questions: shuffle([...mcqChosen, ...tfChosen, ...matchChosen]),
@@ -926,9 +1031,10 @@
       state.favorites.unshift(questionId);
       added = true;
     }
+    const completedMissions = added ? trackDailyMissionProgress(state, { favoritesAdded: 1 }) : [];
     const newAchievements = evaluateAchievements(state);
     saveState(state);
-    return { added, newAchievements };
+    return { added, newAchievements, completedMissions };
   }
 
   function getFavoriteQuestions(state, areaFilter) {
@@ -967,9 +1073,13 @@
         updatedAt: nowIso
       });
     }
+    const isNewNote = !noteData.id;
+    const completedMissions = isNewNote
+      ? trackDailyMissionProgress(state, { notesCreated: 1, modeTag: "note" })
+      : [];
     const newAchievements = evaluateAchievements(state);
     saveState(state);
-    return { newAchievements };
+    return { newAchievements, completedMissions };
   }
 
   function deleteNote(state, noteId) {
@@ -1267,7 +1377,9 @@
         if (newlyMissedSet.has(qid)) missedSet.add(qid);
         else missedSet.delete(qid);
       }
-      state.lastLevelId = runInfo.levelId;
+      if (runInfo.mode === "level") {
+        state.lastLevelId = runInfo.levelId;
+      }
       state.levels[runInfo.levelId] = {
         plays: (prev.plays || 0) + 1,
         bestScore: Math.max(prev.bestScore || 0, runInfo.correctCount),
@@ -1278,9 +1390,40 @@
       };
     }
 
+    const hardCorrect = runInfo.answers.filter(
+      (a) => a.isCorrect && (a.question.difficulty || "medio") === "dificil"
+    ).length;
+    const tfCorrect = runInfo.answers.filter((a) => a.isCorrect && a.question.type === "tf").length;
+    const matchCorrect = runInfo.answers.filter((a) => a.isCorrect && a.question.type === "match").length;
+    const modeTag =
+      runInfo.mode === "daily"
+        ? "daily"
+        : runInfo.mode === "exam"
+        ? "exam"
+        : runInfo.mode === "srs"
+        ? "srs"
+        : runInfo.mode === "favorites"
+        ? "favorites"
+        : "quiz";
+    const completedMissions = trackDailyMissionProgress(state, {
+      answered: runInfo.totalCount,
+      correct: runInfo.correctCount,
+      quizzesCompleted: 1,
+      highAccRuns: accuracy >= 0.8 && runInfo.totalCount >= 10 ? 1 : 0,
+      perfectRuns: accuracy === 1 && runInfo.totalCount >= 5 ? 1 : 0,
+      dailyChallengeDone: runInfo.mode === "daily" ? 1 : 0,
+      hardCorrect,
+      tfCorrect,
+      matchCorrect,
+      srsSessions: runInfo.mode === "srs" ? 1 : 0,
+      examsCompleted: runInfo.mode === "exam" ? 1 : 0,
+      examProofCompleted: runInfo.mode === "exam" && runInfo.proofMode ? 1 : 0,
+      modeTag
+    });
+
     const newAchievements = evaluateAchievements(state);
     saveState(state);
-    return { earnedXp, accuracy, newAchievements };
+    return { earnedXp, accuracy, newAchievements, completedMissions };
   }
 
   function recordCaseResult(state, caseId, points, maxPoints) {
@@ -1293,9 +1436,10 @@
     };
     const earnedXp = points * 20 + 40;
     state.xp = (state.xp || 0) + earnedXp;
+    const completedMissions = trackDailyMissionProgress(state, { casesCompleted: 1, modeTag: "case" });
     const newAchievements = evaluateAchievements(state);
     saveState(state);
-    return { earnedXp, newAchievements };
+    return { earnedXp, newAchievements, completedMissions };
   }
 
   function recordMinigameResult(state, type, score, total, extra) {
@@ -1324,9 +1468,10 @@
     }
 
     state.xp = (state.xp || 0) + earnedXp;
+    const completedMissions = trackDailyMissionProgress(state, { minigamesPlayed: 1, modeTag: "minigame" });
     const newAchievements = evaluateAchievements(state);
     saveState(state);
-    return { earnedXp, newAchievements };
+    return { earnedXp, newAchievements, completedMissions };
   }
 
   /* ========================================================================
@@ -1677,9 +1822,12 @@
       state.studiedTopics.push(key);
       studied = true;
     }
+    const completedMissions = studied
+      ? trackDailyMissionProgress(state, { libraryTopicsStudied: 1, modeTag: "library" })
+      : [];
     const newAchievements = evaluateAchievements(state);
     saveState(state);
-    return { studied, newAchievements };
+    return { studied, newAchievements, completedMissions };
   }
 
   function isTopicStudied(state, key) {
@@ -1742,9 +1890,21 @@
 
     const earnedXp = score * 10 + 25;
     state.xp = (state.xp || 0) + earnedXp;
+    const completedMissions = trackDailyMissionProgress(state, {
+      answered,
+      correct: score,
+      lightningPlays: 1,
+      lightningBest: score,
+      modeTag: "lightning"
+    });
     const newAchievements = evaluateAchievements(state);
     saveState(state);
-    return { earnedXp, newAchievements, isNewRecord: score > 0 && score >= state.lightning.bestByArea[key] };
+    return {
+      earnedXp,
+      newAchievements,
+      completedMissions,
+      isNewRecord: score > 0 && score >= state.lightning.bestByArea[key]
+    };
   }
 
   /* ========================================================================
@@ -1925,9 +2085,480 @@
     state.flashcardsReviewedTotal = (state.flashcardsReviewedTotal || 0) + 1;
     const earnedXp = rating === "easy" ? 8 : rating === "hard" ? 6 : 4;
     state.xp = (state.xp || 0) + earnedXp;
+    const completedMissions = trackDailyMissionProgress(state, {
+      flashcardsReviewed: 1,
+      modeTag: "flashcards"
+    });
     const newAchievements = evaluateAchievements(state);
     saveState(state);
-    return { earnedXp, newAchievements };
+    return { earnedXp, newAchievements, completedMissions };
+  }
+
+  /* ========================================================================
+     Daily Missions (24 varied non-module missions across 3 difficulty tiers)
+     - 8 Fácil (+50 XP), 8 Média (+100 XP), 8 Difícil (+180 XP)
+     - 3 active missions per day (1 per tier) + 70 XP All-3 Completion Bonus
+     ======================================================================== */
+  const DAILY_MISSIONS_ALL_BONUS_XP = 70;
+
+  const DAILY_MISSIONS_CATALOG = [
+    // ===== FÁCIL (+50 XP) =====
+    {
+      id: "easy-answer-10",
+      difficulty: "facil",
+      xp: 50,
+      icon: "✏️",
+      title: "Aquecimento Mental",
+      desc: "Responda 10 questões em qualquer modo de quiz hoje.",
+      stat: "answered",
+      target: 10,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "easy-correct-8",
+      difficulty: "facil",
+      xp: 50,
+      icon: "🎯",
+      title: "Boa Pontaria",
+      desc: "Acerte 8 questões hoje em qualquer atividade.",
+      stat: "correct",
+      target: 8,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "easy-flashcards-5",
+      difficulty: "facil",
+      xp: 50,
+      icon: "🗂️",
+      title: "Memória Ativa",
+      desc: "Revise 5 Flashcards de termos técnicos hoje.",
+      stat: "flashcardsReviewed",
+      target: 5,
+      ctaType: "flashcards",
+      ctaTarget: "all"
+    },
+    {
+      id: "easy-create-note",
+      difficulty: "facil",
+      xp: 50,
+      icon: "📝",
+      title: "Caderno Vivo",
+      desc: "Crie 1 anotação pessoal no Caderno de Estudos hoje.",
+      stat: "notesCreated",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "notebook"
+    },
+    {
+      id: "easy-favorite-2",
+      difficulty: "facil",
+      xp: 50,
+      icon: "⭐",
+      title: "Curador de Questões",
+      desc: "Favorite 2 questões importantes durante seus estudos hoje.",
+      stat: "favoritesAdded",
+      target: 2,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "easy-lightning-1",
+      difficulty: "facil",
+      xp: 50,
+      icon: "⚡",
+      title: "Disparo de 1 Minuto",
+      desc: "Complete 1 rodada do Modo Relâmpago (60s) hoje.",
+      stat: "lightningPlays",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "modes"
+    },
+    {
+      id: "easy-study-topic",
+      difficulty: "facil",
+      xp: 50,
+      icon: "📖",
+      title: "Leitura Focada",
+      desc: "Marque 1 guia ou resumo como estudado na Biblioteca hoje.",
+      stat: "libraryTopicsStudied",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "library"
+    },
+    {
+      id: "easy-minigame-1",
+      difficulty: "facil",
+      xp: 50,
+      icon: "💬",
+      title: "Ouvido Clínico",
+      desc: "Conclua 1 rodada do minijogo 'Qual abordagem disse isso?' hoje.",
+      stat: "minigamesPlayed",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "modes"
+    },
+
+    // ===== MÉDIA (+100 XP) =====
+    {
+      id: "med-answer-25",
+      difficulty: "medio",
+      xp: 100,
+      icon: "📚",
+      title: "Ritmo Constante",
+      desc: "Responda 25 questões no total hoje em qualquer modo.",
+      stat: "answered",
+      target: 25,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "med-high-acc",
+      difficulty: "medio",
+      xp: 100,
+      icon: "🎖️",
+      title: "Precisão Sólida",
+      desc: "Conclua 1 rodada (10+ questões) com pelo menos 80% de acerto hoje.",
+      stat: "highAccRuns",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "med-hard-5",
+      difficulty: "medio",
+      xp: 100,
+      icon: "🔥",
+      title: "Sem Medo do Difícil",
+      desc: "Acerte 5 questões de nível Difícil hoje.",
+      stat: "hardCorrect",
+      target: 5,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "med-flashcards-15",
+      difficulty: "medio",
+      xp: 100,
+      icon: "🧠",
+      title: "Sessão de Cartões",
+      desc: "Revise 15 Flashcards no sistema de repetição espaçada hoje.",
+      stat: "flashcardsReviewed",
+      target: 15,
+      ctaType: "flashcards",
+      ctaTarget: "all"
+    },
+    {
+      id: "med-lightning-8",
+      difficulty: "medio",
+      xp: 100,
+      icon: "⏱️",
+      title: "Velocidade e Foco",
+      desc: "Faça 8 ou mais acertos em uma única rodada do Modo Relâmpago (60s) hoje.",
+      stat: "lightningBest",
+      target: 8,
+      ctaType: "nav",
+      ctaTarget: "modes"
+    },
+    {
+      id: "med-case-1",
+      difficulty: "medio",
+      xp: 100,
+      icon: "🩺",
+      title: "Sessão Clínica",
+      desc: "Finalize 1 Caso Clínico completo (5 turnos) no Simulador hoje.",
+      stat: "casesCompleted",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "modes"
+    },
+    {
+      id: "med-exam-1",
+      difficulty: "medio",
+      xp: 100,
+      icon: "📋",
+      title: "Treino de Prova",
+      desc: "Conclua 1 Simulado Personalizado hoje.",
+      stat: "examsCompleted",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "exam-setup"
+    },
+    {
+      id: "med-variety-3",
+      difficulty: "medio",
+      xp: 100,
+      icon: "🌈",
+      title: "Estudante Versátil",
+      desc: "Use 3 formatos diferentes de estudo hoje (Quiz, Flashcards, Biblioteca, Relâmpago, Caderno ou Caso).",
+      stat: "modesCount",
+      target: 3,
+      ctaType: "nav",
+      ctaTarget: "modes"
+    },
+
+    // ===== DIFÍCIL (+180 XP) =====
+    {
+      id: "hard-answer-50",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "🏔️",
+      title: "Maratona Diária",
+      desc: "Responda 50 questões no total em um único dia.",
+      stat: "answered",
+      target: 50,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "hard-correct-40",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "🏆",
+      title: "Domínio em Volume",
+      desc: "Acumule 40 acertos ao longo do dia de hoje.",
+      stat: "correct",
+      target: 40,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "hard-perfect-run",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "💎",
+      title: "Gabarito Perfeito",
+      desc: "Acerte 100% das questões em uma rodada completa hoje.",
+      stat: "perfectRuns",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "hard-hard-12",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "⚔️",
+      title: "Mestre do Nível Difícil",
+      desc: "Acerte 12 questões de nível Difícil hoje.",
+      stat: "hardCorrect",
+      target: 12,
+      ctaType: "nav",
+      ctaTarget: "trails"
+    },
+    {
+      id: "hard-lightning-12",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "🌩️",
+      title: "Reflexo Relâmpago",
+      desc: "Alcance 12 ou mais acertos em uma única rodada do Modo Relâmpago (60s) hoje.",
+      stat: "lightningBest",
+      target: 12,
+      ctaType: "nav",
+      ctaTarget: "modes"
+    },
+    {
+      id: "hard-exam-proof",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "🔒",
+      title: "Simulação Real",
+      desc: "Conclua 1 Simulado Personalizado no Modo Prova (feedback só ao acabar) hoje.",
+      stat: "examProofCompleted",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "exam-setup"
+    },
+    {
+      id: "hard-flashcards-30",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "🃏",
+      title: "Memória Inabalável",
+      desc: "Revise 30 Flashcards de termos técnicos hoje.",
+      stat: "flashcardsReviewed",
+      target: 30,
+      ctaType: "flashcards",
+      ctaTarget: "all"
+    },
+    {
+      id: "hard-variety-5",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "🌟",
+      title: "Dia Completo",
+      desc: "Pratique em 5 formatos diferentes de estudo no mesmo dia.",
+      stat: "modesCount",
+      target: 5,
+      ctaType: "nav",
+      ctaTarget: "modes"
+    }
+  ];
+
+  function createEmptyDailyMissionStats() {
+    return {
+      answered: 0,
+      correct: 0,
+      quizzesCompleted: 0,
+      highAccRuns: 0,
+      perfectRuns: 0,
+      dailyChallengeDone: 0,
+      hardCorrect: 0,
+      tfCorrect: 0,
+      matchCorrect: 0,
+      srsSessions: 0,
+      flashcardsReviewed: 0,
+      lightningPlays: 0,
+      lightningBest: 0,
+      casesCompleted: 0,
+      minigamesPlayed: 0,
+      examsCompleted: 0,
+      examProofCompleted: 0,
+      notesCreated: 0,
+      favoritesAdded: 0,
+      libraryTopicsStudied: 0,
+      modesUsed: []
+    };
+  }
+
+  function ensureTodayMissions(state) {
+    const today = getTodayKey();
+    state.dailyMissions = state.dailyMissions || {};
+
+    const keys = Object.keys(state.dailyMissions);
+    if (keys.length > 7) {
+      keys.sort();
+      for (const oldKey of keys.slice(0, keys.length - 7)) {
+        if (oldKey !== today) delete state.dailyMissions[oldKey];
+      }
+    }
+
+    let rec = state.dailyMissions[today];
+    if (!rec || !Array.isArray(rec.ids) || rec.ids.length !== 3) {
+      const rng = mulberry32(hashString("psicoquest-daily-missions-v1-" + today));
+      const easyPool = DAILY_MISSIONS_CATALOG.filter((m) => m.difficulty === "facil");
+      const medPool = DAILY_MISSIONS_CATALOG.filter((m) => m.difficulty === "medio");
+      const hardPool = DAILY_MISSIONS_CATALOG.filter((m) => m.difficulty === "dificil");
+      const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+      rec = {
+        ids: [pick(easyPool).id, pick(medPool).id, pick(hardPool).id],
+        stats: createEmptyDailyMissionStats(),
+        claimedIds: [],
+        allBonusClaimed: false
+      };
+      state.dailyMissions[today] = rec;
+    } else {
+      rec.stats = Object.assign(createEmptyDailyMissionStats(), rec.stats || {});
+      rec.stats.modesUsed = Array.isArray(rec.stats.modesUsed) ? rec.stats.modesUsed : [];
+      rec.claimedIds = Array.isArray(rec.claimedIds) ? rec.claimedIds : [];
+      rec.allBonusClaimed = Boolean(rec.allBonusClaimed);
+    }
+    return { today, rec };
+  }
+
+  function getMissionStatValue(mission, stats) {
+    if (!mission || !stats) return 0;
+    if (mission.stat === "modesCount") {
+      return Array.isArray(stats.modesUsed) ? stats.modesUsed.length : 0;
+    }
+    return Number(stats[mission.stat] || 0);
+  }
+
+  function trackDailyMissionProgress(state, delta) {
+    const { rec } = ensureTodayMissions(state);
+    const st = rec.stats;
+    if (delta && typeof delta === "object") {
+      const additiveKeys = [
+        "answered",
+        "correct",
+        "quizzesCompleted",
+        "highAccRuns",
+        "perfectRuns",
+        "dailyChallengeDone",
+        "hardCorrect",
+        "tfCorrect",
+        "matchCorrect",
+        "srsSessions",
+        "flashcardsReviewed",
+        "lightningPlays",
+        "casesCompleted",
+        "minigamesPlayed",
+        "examsCompleted",
+        "examProofCompleted",
+        "notesCreated",
+        "favoritesAdded",
+        "libraryTopicsStudied"
+      ];
+      for (const k of additiveKeys) {
+        if (delta[k]) st[k] = (st[k] || 0) + Number(delta[k]);
+      }
+      if (typeof delta.lightningBest === "number") {
+        st.lightningBest = Math.max(st.lightningBest || 0, delta.lightningBest);
+      }
+      if (delta.modeTag && !st.modesUsed.includes(delta.modeTag)) {
+        st.modesUsed.push(delta.modeTag);
+      }
+    }
+
+    const newlyCompleted = [];
+    for (const id of rec.ids) {
+      if (rec.claimedIds.includes(id)) continue;
+      const mission = DAILY_MISSIONS_CATALOG.find((m) => m.id === id);
+      if (!mission) continue;
+      const val = getMissionStatValue(mission, st);
+      if (val >= mission.target) {
+        rec.claimedIds.push(id);
+        state.xp = (state.xp || 0) + mission.xp;
+        newlyCompleted.push(mission);
+      }
+    }
+
+    if (rec.claimedIds.length >= rec.ids.length && !rec.allBonusClaimed) {
+      rec.allBonusClaimed = true;
+      state.xp = (state.xp || 0) + DAILY_MISSIONS_ALL_BONUS_XP;
+      newlyCompleted.push({
+        id: "daily-missions-all-bonus",
+        isBonus: true,
+        icon: "🎁",
+        xp: DAILY_MISSIONS_ALL_BONUS_XP,
+        title: "Bônus de Missões Diárias"
+      });
+    }
+
+    return newlyCompleted;
+  }
+
+  function getTodayMissions(state) {
+    const { today, rec } = ensureTodayMissions(state);
+    const missions = rec.ids
+      .map((id) => DAILY_MISSIONS_CATALOG.find((m) => m.id === id))
+      .filter(Boolean)
+      .map((m) => {
+        const current = Math.min(m.target, getMissionStatValue(m, rec.stats));
+        const completed = rec.claimedIds.includes(m.id) || current >= m.target;
+        const pct = m.target > 0 ? Math.min(100, Math.round((current / m.target) * 100)) : 0;
+        return Object.assign({}, m, { current, completed, pct });
+      });
+
+    const completedCount = missions.filter((m) => m.completed).length;
+    const allCompleted = completedCount === missions.length && missions.length > 0;
+    const totalDailyXpEarned =
+      missions.reduce((sum, m) => sum + (m.completed ? m.xp : 0), 0) +
+      (rec.allBonusClaimed ? DAILY_MISSIONS_ALL_BONUS_XP : 0);
+    const maxDailyXp = missions.reduce((sum, m) => sum + m.xp, 0) + DAILY_MISSIONS_ALL_BONUS_XP;
+
+    return {
+      dateKey: today,
+      missions,
+      completedCount,
+      totalCount: missions.length,
+      allCompleted,
+      allBonusXp: DAILY_MISSIONS_ALL_BONUS_XP,
+      totalDailyXpEarned,
+      maxDailyXp
+    };
   }
 
   function evaluateAchievements(state) {
@@ -1957,16 +2588,42 @@
     for (const app of window.PsicoQuest.APPROACHES || []) {
       for (const lvl of app.levels) {
         const len = getQuestionsForLevel(lvl.id).length;
-        total += len > 0 ? len : (lvl.poolSize || 24);
+        total += Math.max(len, lvl.poolSize || 24);
       }
     }
     return total;
   }
 
   function getLevelStats(levelId, state) {
+    const meta = getLevelMeta(levelId);
     const pool = getQuestionsForLevel(levelId);
-    const totalPool = pool.length > 0 ? pool.length : 24;
+    const totalPool = Math.max(pool.length, (meta && meta.level && meta.level.poolSize) || 24);
     const prog = state.levels[levelId] || null;
+    const seenCount = prog ? Math.min(totalPool, (prog.seenIds || []).length) : 0;
+    const bestScore = prog ? prog.bestScore || 0 : 0;
+    const bestTotal = prog ? prog.bestTotal || 15 : 15;
+    const plays = prog ? prog.plays || 0 : 0;
+    return {
+      totalPool,
+      seenCount,
+      plays,
+      bestScore,
+      bestTotal,
+      stars: plays > 0 ? getStars(bestScore, bestTotal) : 0
+    };
+  }
+
+  function getAreaGeneralStats(approachId, state) {
+    const approach = getApproachById(approachId);
+    let totalPool = 0;
+    if (approach) {
+      for (const lvl of approach.levels) {
+        const len = getQuestionsForLevel(lvl.id).length;
+        totalPool += Math.max(len, lvl.poolSize || 24);
+      }
+    }
+    const key = `geral-${approachId}`;
+    const prog = (state && state.levels && state.levels[key]) || null;
     const seenCount = prog ? Math.min(totalPool, (prog.seenIds || []).length) : 0;
     const bestScore = prog ? prog.bestScore || 0 : 0;
     const bestTotal = prog ? prog.bestTotal || 15 : 15;
@@ -2007,6 +2664,9 @@
     AVATARS,
     AVATAR_CATEGORIES,
     ACHIEVEMENTS,
+    DAILY_MISSIONS_CATALOG,
+    DAILY_MISSIONS_ALL_BONUS_XP,
+    getTodayMissions,
     loadState,
     saveState,
     mergeParsedState,
@@ -2023,6 +2683,7 @@
     getQuestionsForLevel,
     findQuestionById,
     buildLevelRun,
+    buildAreaGeneralRun,
     buildDailyRun,
     MAX_SRS_ERRORS,
     getSrsSummary,
@@ -2056,6 +2717,7 @@
     getStars,
     getTotalQuestionCount,
     getLevelStats,
+    getAreaGeneralStats,
     getDailyStatus,
     countTotalStars,
     countCompletedLevels,

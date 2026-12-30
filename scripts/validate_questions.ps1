@@ -38,22 +38,26 @@ $duplicateIds = [System.Collections.Generic.List[string]]::new()
 $orphanLevels = [System.Collections.Generic.HashSet[string]]::new()
 $invalidRecords = [System.Collections.Generic.List[string]]::new()
 
-$jsFiles = Get-ChildItem -Path $dataDir -Filter "*.js" -File | Where-Object {
+$jsFiles = @(Get-ChildItem -Path $dataDir -Filter "*.js" -File | Where-Object {
   $_.Name -notin @("approaches.js", "cases.js", "cases_extra.js", "minigames.js", "minigames_extra.js", "interactive_bank.js", "interactive_extra.js", "interactive_bank_2.js")
+})
+$expDir = Join-Path $dataDir "expansions"
+if (Test-Path $expDir) {
+  $jsFiles += @(Get-ChildItem -Path $expDir -Filter "*.js" -File)
 }
 
-$blockRegex = [regex]'(?:questionsByLevel|\b[a-zA-Z_$][\w$]*)\["([a-z0-9-]+)"\]\s*=\s*\[([\s\S]*?)\n\s*\];'
-$qIdRegex = [regex]'(?m)^\s*id:\s*"([^"]+)"'
-$diffRegex = [regex]'(?m)^\s*difficulty:\s*"([^"]+)"'
-$idxRegex = [regex]'(?m)^\s*correctIndex:\s*(\d+)'
-$expRegex = [regex]'(?m)^\s*explanation:\s*"([^"]*)"'
+$blockRegex = [regex]'(?:(?:questionsByLevel|\b[a-zA-Z_$][\w$]*)\["([a-z0-9-]+)"\]\s*=\s*\[([\s\S]*?)\n\s*\];|add\("([a-z0-9-]+)",\s*\[([\s\S]*?)\n\s*\]\);)'
+$qIdRegex = [regex]'(?m)^\s*"?id"?:\s*"([^"]+)"'
+$diffRegex = [regex]'(?m)^\s*"?difficulty"?:\s*"([^"]+)"'
+$idxRegex = [regex]'(?m)^\s*"?correctIndex"?:\s*(\d+)'
+$expRegex = [regex]'(?m)^\s*"?explanation"?:\s*"([^"]*)"'
 
 foreach ($file in $jsFiles) {
   $content = [System.IO.File]::ReadAllText($file.FullName, [System.Text.Encoding]::UTF8)
   $blocks = $blockRegex.Matches($content)
   foreach ($blk in $blocks) {
-    $lvlId = $blk.Groups[1].Value
-    $body = $blk.Groups[2].Value
+    $lvlId = if ($blk.Groups[1].Success) { $blk.Groups[1].Value } else { $blk.Groups[3].Value }
+    $body = if ($blk.Groups[1].Success) { $blk.Groups[2].Value } else { $blk.Groups[4].Value }
     if (-not $levelMap.ContainsKey($lvlId)) {
       [void]$orphanLevels.Add($lvlId)
       continue

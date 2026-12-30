@@ -188,7 +188,7 @@
                   ${escapeHtml(q.approachId ? locArea(Engine.getApproachById(q.approachId)).name : q.approachName)}
                 </span>
                 ${
-                  qz.mode === "exam" && q.levelTitle
+                  (qz.mode === "exam" || qz.mode === "area-general") && q.levelTitle
                     ? `<span class="badge badge-neutral">${escapeHtml(q.levelId ? locLevel({ id: q.levelId, title: q.levelTitle }) : q.levelTitle)}</span>`
                     : ""
                 }
@@ -285,7 +285,12 @@
     else if (pct >= 70) headline = "Ótimo desempenho!";
     else if (pct >= 50) headline = "No caminho certo!";
 
-    const levelStats = res.levelId ? Engine.getLevelStats(res.levelId, ui.state) : null;
+    const levelStats =
+      res.mode === "area-general" && res.approachId
+        ? Engine.getAreaGeneralStats(res.approachId, ui.state)
+        : res.levelId
+        ? Engine.getLevelStats(res.levelId, ui.state)
+        : null;
     const remainingNew = levelStats ? Math.max(0, levelStats.totalPool - levelStats.seenCount) : 0;
     const reviewItems = res.answers
       .map((item, idx) => ({ item, idx }))
@@ -347,12 +352,16 @@
                 ? `<button class="btn btn-primary" style="background:var(--warning)" data-nav="notebook">${escapeHtml(t("openNotebookBtn"))}</button>`
                 : res.mode === "exam"
                 ? `<button class="btn btn-primary" style="background:#4338CA" data-nav="exam-setup">${ICONS.refresh} ${escapeHtml(t("examTitle"))}</button>`
+                : res.mode === "area-general"
+                ? `<button class="btn btn-primary" style="background:${res.accentColor}" data-start-area-general="${res.approachId}">
+                    ${ICONS.refresh} ${escapeHtml(t("trailsGeneralRepeatBtn"))}
+                  </button>`
                 : `<button class="btn btn-primary" style="background:${res.accentColor}" data-start-level="${res.levelId}">
                     ${ICONS.refresh} ${escapeHtml(t("trailsRepeatLevel"))} ${remainingNew > 0 ? `(${remainingNew}!)` : ""}
                   </button>`
             }
             ${
-              res.levelId && res.approachId
+              res.mode === "level" && res.levelId && res.approachId
                 ? `<button class="btn btn-secondary" data-open-lib-topic="${res.levelId}" data-open-lib-area="${res.approachId}" data-open-lib-mode="${res.levelLibMode || "theories"}">${ICONS.book} ${escapeHtml(t("resultsReviewTheoryCta"))}</button>`
                 : res.approachId
                 ? `<button class="btn btn-secondary" data-open-library="${res.approachId}">${ICONS.book} ${escapeHtml(t("navLibrary"))}</button>`

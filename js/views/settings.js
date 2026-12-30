@@ -5,36 +5,36 @@
   const PALETTES = [
     {
       id: "default",
-      name: { "pt-BR": "Índigo Clássico", en: "Classic Indigo", es: "Índigo Clásico" },
-      mood: { "pt-BR": "Editorial acolhedor", en: "Warm editorial", es: "Editorial acogedor" },
+      name: { "pt-BR": "Azul Clássico", en: "Classic Blue", es: "Azul Clásico" },
+      mood: { "pt-BR": "Padrão equilibrado", en: "Balanced default", es: "Estándar equilibrado" },
       light: { bg: "#f6f4ef", card: "#ffffff", primary: "#3b63d4", secondary: "#6d4cbb", text: "#1c1f24" },
       dark: { bg: "#13161b", card: "#1b1f27", primary: "#6c8eff", secondary: "#a78bfa", text: "#f1f3f7" }
     },
     {
       id: "esmeralda",
-      name: { "pt-BR": "Calma Botânica", en: "Botanical Calm", es: "Calma Botánica" },
-      mood: { "pt-BR": "Foco sereno e leitura longa", en: "Serene focus & long reading", es: "Enfoque sereno y lectura prolongada" },
+      name: { "pt-BR": "Verde", en: "Green", es: "Verde" },
+      mood: { "pt-BR": "Calmo e bom para leitura longa", en: "Calm & great for long reading", es: "Tranquilo para lectura larga" },
       light: { bg: "#f1f6f4", card: "#ffffff", primary: "#0f766e", secondary: "#1f8a70", text: "#162421" },
       dark: { bg: "#0f1716", card: "#162120", primary: "#2dd4bf", secondary: "#34d399", text: "#ecfdf5" }
     },
     {
       id: "terracota",
-      name: { "pt-BR": "Ateliê Quente", en: "Warm Atelier", es: "Taller Cálido" },
-      mood: { "pt-BR": "Menos luz azul, tom areia", en: "Less blue light, sand tone", es: "Menos luz azul, tono arena" },
+      name: { "pt-BR": "Laranja", en: "Orange", es: "Naranja" },
+      mood: { "pt-BR": "Quente e com menos luz azul", en: "Warm with less blue light", es: "Cálido y con menos luz azul" },
       light: { bg: "#faf4ee", card: "#ffffff", primary: "#c2592a", secondary: "#d97706", text: "#261a14" },
       dark: { bg: "#181311", card: "#221b18", primary: "#fb923c", secondary: "#f59e0b", text: "#fff7ed" }
     },
     {
       id: "ametista",
-      name: { "pt-BR": "Noite Ametista", en: "Amethyst Night", es: "Noche Amatista" },
-      mood: { "pt-BR": "Criativo e contemporâneo", en: "Creative & modern", es: "Creativo y contemporáneo" },
+      name: { "pt-BR": "Roxo", en: "Purple", es: "Morado" },
+      mood: { "pt-BR": "Moderno e criativo", en: "Modern & creative", es: "Moderno y creativo" },
       light: { bg: "#f5f3fa", card: "#ffffff", primary: "#7c3aed", secondary: "#ec4899", text: "#1f192e" },
       dark: { bg: "#14111c", card: "#1c1828", primary: "#a78bfa", secondary: "#f472b6", text: "#f5f3ff" }
     },
     {
       id: "oceano",
-      name: { "pt-BR": "Horizonte Oceano", en: "Ocean Horizon", es: "Horizonte Océano" },
-      mood: { "pt-BR": "Claro, limpo e dinâmico", en: "Crisp, clean & dynamic", es: "Claro, limpio y dinámico" },
+      name: { "pt-BR": "Azul Claro", en: "Light Blue", es: "Azul Claro" },
+      mood: { "pt-BR": "Leve, limpo e vibrante", en: "Light, clean & vibrant", es: "Ligero, limpio y vibrante" },
       light: { bg: "#f1f6fb", card: "#ffffff", primary: "#0284c7", secondary: "#0e7490", text: "#102030" },
       dark: { bg: "#0e1621", card: "#152030", primary: "#38bdf8", secondary: "#22d3ee", text: "#f0f9ff" }
     }

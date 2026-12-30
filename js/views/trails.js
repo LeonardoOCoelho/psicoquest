@@ -22,12 +22,15 @@
         const theoryLevels = approach.levels.filter((l) => l.category === "teoria" && l.subGroup !== "fases");
         const stageLevels = approach.levels.filter((l) => l.subGroup === "fases");
         const problemLevels = approach.levels.filter((l) => l.category === "problema");
+        const showGeneral = ui.selectedCategoryFilter === "all" || ui.selectedCategoryFilter === "geral";
         const showTheories =
           (ui.selectedCategoryFilter === "all" || ui.selectedCategoryFilter === "teoria") && theoryLevels.length > 0;
         const showStages =
           (ui.selectedCategoryFilter === "all" || ui.selectedCategoryFilter === "fases") && stageLevels.length > 0;
         const showProblems =
           (ui.selectedCategoryFilter === "all" || ui.selectedCategoryFilter === "problema") && problemLevels.length > 0;
+        const generalStats = Engine.getAreaGeneralStats(approach.id, st);
+        const localizedArea = locArea(approach);
 
         let areaStars = 0;
         let areaDone = 0;
@@ -73,7 +76,7 @@
 
                   <div>
                     <div class="level-meta-row">
-                      <span>${stats.plays > 0 ? `${stats.bestScore}/${stats.bestTotal}` : `${lvl.questionsPerRun} Q`}</span>
+                      <span>${stats.plays > 0 ? `${stats.bestScore}/${stats.bestTotal}` : `${lvl.questionsPerRun} Q`} • ${stats.totalPool} banco</span>
                       <span>${stats.stars === 3 ? escapeHtml(t("trailsMasteredLabel")) : stats.plays > 0 ? `${stats.plays}×` : escapeHtml(t("trailsNewLabel"))}</span>
                     </div>
                   </div>
@@ -107,6 +110,7 @@
 
               <div class="category-toggle" role="group">
                 <button class="cat-btn ${ui.selectedCategoryFilter === "all" ? "active" : ""}" data-filter-cat="all" aria-pressed="${ui.selectedCategoryFilter === "all"}">${escapeHtml(t("resultsAll"))} (${approach.levels.length})</button>
+                <button class="cat-btn ${ui.selectedCategoryFilter === "geral" ? "active" : ""}" data-filter-cat="geral" aria-pressed="${ui.selectedCategoryFilter === "geral"}">${escapeHtml(t("trailsFilterGeneral"))}</button>
                 <button class="cat-btn ${ui.selectedCategoryFilter === "teoria" ? "active" : ""}" data-filter-cat="teoria" aria-pressed="${ui.selectedCategoryFilter === "teoria"}">${escapeHtml(isDev ? t("trailsFilterAuthors") : t("trailsFilterTheories"))} (${theoryLevels.length})</button>
                 ${
                   stageLevels.length > 0
@@ -149,6 +153,35 @@
               <span>${escapeHtml(t("trailsModeStrip", { label: t("diffLabel_" + adaptive.label) }))}</span>
               <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:0.8rem" data-nav="profile">${escapeHtml(t("trailsAdjustDiff"))}</button>
             </div>
+
+            ${
+              showGeneral
+                ? `
+              <section class="trail-general-card ${generalStats.stars === 3 ? "is-mastered" : ""}" style="--accent:${approach.color}">
+                <div class="trail-general-main">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                    <span class="badge" style="background:${approach.color}1f;color:${approach.color}">${escapeHtml(t("trailsGeneralBadge"))}</span>
+                    ${renderStars(generalStats.stars)}
+                    <span class="badge badge-neutral">${escapeHtml(t("trailsPoolTag", { n: generalStats.totalPool }))}</span>
+                  </div>
+                  <h2>${escapeHtml(t("trailsGeneralTitle", { area: localizedArea.name }))}</h2>
+                  <p>${escapeHtml(t("trailsGeneralDesc", { modules: approach.levels.length, pool: generalStats.totalPool }))}</p>
+                </div>
+                <div class="trail-general-actions">
+                  ${
+                    generalStats.plays > 0
+                      ? `<span class="trail-general-meta">${generalStats.bestScore}/${generalStats.bestTotal} • ${generalStats.plays}×</span>`
+                      : `<span class="trail-general-meta">15 Q • ${escapeHtml(t("trailsNewLabel"))}</span>`
+                  }
+                  <button type="button" class="btn btn-primary" style="background:${approach.color}" data-start-area-general="${approach.id}">
+                    ${generalStats.plays > 0 ? ICONS.refresh : ICONS.play}
+                    ${escapeHtml(generalStats.plays > 0 ? t("trailsGeneralRepeatBtn") : t("trailsGeneralStartBtn"))}
+                  </button>
+                </div>
+              </section>
+            `
+                : ""
+            }
 
             ${
               showTheories
