@@ -68,7 +68,7 @@
   }
 
   window.PsicoQuest.Views.renderSettings = function (ctx) {
-    const { Auth, ui, ICONS, escapeHtml, t } = ctx;
+    const { PQ, Auth, ui, ICONS, escapeHtml, t, locArea } = ctx;
     const st = ui.state;
     const s = st.settings || {};
     const isDark = st.theme === "dark";
@@ -79,7 +79,13 @@
     const lang = s.language || "pt-BR";
     const fontSize = s.fontSize || "normal";
     const dailyGoal = Number(s.dailyGoal || 15);
+    const studyFocus = s.studyFocus || "continuo";
+    const studyFocusApproach = s.studyFocusApproach || "";
+    const approaches = PQ.APPROACHES || [];
+    const clinicalApproaches = approaches.filter((a) => a.group === "abordagem");
+    const otherAreas = approaches.filter((a) => a.group !== "abordagem");
     const activeAcc = Auth ? Auth.getActiveAccount() : null;
+    const syncInfo = Auth ? Auth.getSyncStatus() : { status: "idle", formattedTime: "" };
     const palName = (p) => (p.name && p.name[lang]) || p.name["pt-BR"];
     const palMood = (p) => (p.mood && p.mood[lang]) || p.mood["pt-BR"];
 
@@ -314,6 +320,45 @@
 
             <div class="settings-row">
               <div class="settings-row-info">
+                <strong>${escapeHtml(t("studyFocusLabel"))}</strong>
+                <span>${escapeHtml(t("studyFocusDesc"))}</span>
+              </div>
+              <div class="category-toggle" role="group" aria-label="${escapeHtml(t("studyFocusLabel"))}">
+                <button type="button" class="cat-btn ${studyFocus === "continuo" ? "active" : ""}" data-set-study-focus="continuo" aria-pressed="${studyFocus === "continuo"}">${escapeHtml(t("studyFocusContinuo"))}</button>
+                <button type="button" class="cat-btn ${studyFocus === "faculdade" ? "active" : ""}" data-set-study-focus="faculdade" aria-pressed="${studyFocus === "faculdade"}">${escapeHtml(t("studyFocusFaculdade"))}</button>
+                <button type="button" class="cat-btn ${studyFocus === "concurso" ? "active" : ""}" data-set-study-focus="concurso" aria-pressed="${studyFocus === "concurso"}">${escapeHtml(t("studyFocusConcurso"))}</button>
+                <button type="button" class="cat-btn ${studyFocus === "clinica" ? "active" : ""}" data-set-study-focus="clinica" aria-pressed="${studyFocus === "clinica"}">${escapeHtml(t("studyFocusClinica"))}</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <strong>${escapeHtml(t("studyFocusApproachLabel"))}</strong>
+                <span>${escapeHtml(t("studyFocusApproachDesc"))}</span>
+              </div>
+              <select id="settings-study-focus-approach" class="note-select" style="max-width:290px" aria-label="${escapeHtml(t("studyFocusApproachLabel"))}">
+                <option value="" ${!studyFocusApproach ? "selected" : ""}>${escapeHtml(t("studyFocusApproachNone"))}</option>
+                <optgroup label="${escapeHtml(t("studyFocusGroupApproaches"))}">
+                  ${clinicalApproaches
+                    .map(
+                      (a) =>
+                        `<option value="${a.id}" ${studyFocusApproach === a.id ? "selected" : ""}>${escapeHtml(locArea(a).name)}</option>`
+                    )
+                    .join("")}
+                </optgroup>
+                <optgroup label="${escapeHtml(t("studyFocusGroupOther"))}">
+                  ${otherAreas
+                    .map(
+                      (a) =>
+                        `<option value="${a.id}" ${studyFocusApproach === a.id ? "selected" : ""}>${escapeHtml(locArea(a).name)}</option>`
+                    )
+                    .join("")}
+                </optgroup>
+              </select>
+            </div>
+
+            <div class="settings-row">
+              <div class="settings-row-info">
                 <strong>${escapeHtml(t("dailyGoalSettingLabel"))}</strong>
                 <span>${escapeHtml(t("dailyGoalSettingDesc"))}</span>
               </div>
@@ -384,6 +429,13 @@
                 <h2>🔐 ${escapeHtml(t("accountDataHeading"))}</h2>
                 <p>${escapeHtml(activeAcc ? t("accountConnectedSub", { email: activeAcc.email }) : t("accountGuestSub"))}</p>
               </div>
+              ${
+                activeAcc
+                  ? `<span class="badge badge-neutral">${escapeHtml(
+                      syncInfo.formattedTime ? t("syncSyncedAt", { time: syncInfo.formattedTime }) : t("syncSynced")
+                    )}</span>`
+                  : ""
+              }
             </div>
 
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px">

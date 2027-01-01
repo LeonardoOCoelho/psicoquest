@@ -201,6 +201,8 @@
     passwordError: "",
     onboardingOpen: !initialState.onboardingCompleted,
     onboardingStep: 0,
+    missionsModalOpen: false,
+    syncConflict: null,
     // Study Notebook
     notebookTab: "notes",
     srsAreaFilter: "all",
@@ -212,7 +214,12 @@
     // Persistent Custom Exam config
     examConfig: JSON.parse(JSON.stringify(initialState.examConfig)),
     // Modes filters & state
+    modesTab: "exam",
+    caseGroupFilter: "all",
     caseAreaFilter: "all",
+    caseSearchQuery: "",
+    caseDiffFilter: "all",
+    caseStatusFilter: "all",
     lightningAreaId: "all",
     flashcardAreaId: "all",
     activeLightning: null,
@@ -361,6 +368,57 @@
     return `<span class="badge badge-${key}">${escapeHtml(lbl)}</span>`;
   }
 
+  function renderAvatarContent(profile, altText) {
+    if (profile && typeof profile.photo === "string" && profile.photo.startsWith("data:image/")) {
+      return `<img class="avatar-photo-img" src="${profile.photo}" alt="${escapeHtml(altText || "Foto de perfil")}" />`;
+    }
+    return escapeHtml((profile && profile.avatar) || "🧠");
+  }
+
+  function processProfilePhotoFile(file) {
+    if (!file) return;
+    if (!file.type || !file.type.startsWith("image/")) {
+      showStatusToast("⚠️", t("avatarPhotoInvalidLabel"), t("avatarPhotoInvalidTitle"));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const size = 256;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx2d = canvas.getContext("2d");
+          const minDim = Math.min(img.width, img.height);
+          const sx = Math.floor((img.width - minDim) / 2);
+          const sy = Math.floor((img.height - minDim) / 2);
+          ctx2d.fillStyle = "#ffffff";
+          ctx2d.fillRect(0, 0, size, size);
+          ctx2d.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          ui.state.profile = ui.state.profile || {};
+          ui.state.profile.photo = dataUrl;
+          Engine.saveState(ui.state);
+          Sound.match();
+          render();
+          showStatusToast("📷", t("avatarPhotoSavedLabel"), t("avatarPhotoSavedTitle"));
+        } catch (err) {
+          showStatusToast("⚠️", t("avatarPhotoInvalidLabel"), t("avatarPhotoInvalidTitle"));
+        }
+      };
+      img.onerror = () => {
+        showStatusToast("⚠️", t("avatarPhotoInvalidLabel"), t("avatarPhotoInvalidTitle"));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.onerror = () => {
+      showStatusToast("⚠️", t("avatarPhotoInvalidLabel"), t("avatarPhotoInvalidTitle"));
+    };
+    reader.readAsDataURL(file);
+  }
+
   function getCtx() {
     return {
       PQ,
@@ -377,6 +435,7 @@
       formatTodayPt,
       renderStars,
       renderDiffBadge,
+      renderAvatarContent,
       t,
       locArea,
       locLevel,
@@ -528,18 +587,26 @@
     });
   }
 
+  function loadNotebookAreasOnDemand() {
+    const ref = Engine.getNotebookReferencedAreas(ui.state);
+    if (ref.fallbackAll) return Loader.loadAllQuestions();
+    if (!ref.areaIds.length) return Promise.resolve();
+    return Loader.loadAreasQuestions(ref.areaIds);
+  }
+
   function startDailyChallenge() {
-    withLoading(Loader.loadAllQuestions(), "Preparando Desafio Diário...").then(() => {
-      const run = Engine.buildDailyRun(ui.state);
+    const targetAreaIds = Engine.pickDailyTargetAreas(ui.state);
+    withLoading(Loader.loadAreasQuestions(targetAreaIds), "Preparando Desafio Diário...").then(() => {
+      const run = Engine.buildDailyRun(ui.state, targetAreaIds);
       if (!run.questions.length) return;
 
       ui.quiz = {
         mode: "daily",
         levelId: null,
         approachId: null,
-        title: "Desafio Diário — Mix das Áreas",
+        title: t("dailyTitle"),
         subtitle: formatTodayPt(),
-        adaptiveLabel: run.profile ? run.profile.label : "",
+        adaptiveLabel: run.profile ? t("diffLabel_" + run.profile.label) : "",
         accentColor: "#6d4cbb",
         questions: run.questions,
         currentIndex: 0,
@@ -554,7 +621,7 @@
 
   function startSrsReview(includeScheduled) {
     clearExamTimer();
-    withLoading(Loader.loadAllQuestions(), "Carregando Caderno de Revisão...").then(() => {
+    withLoading(loadNotebookAreasOnDemand(), "Carregando Caderno de Revisão...").then(() => {
       const questions = Engine.buildSrsRun(ui.state, includeScheduled);
       if (!questions.length) return;
 
@@ -580,7 +647,7 @@
 
   function startFavoritesReview() {
     clearExamTimer();
-    withLoading(Loader.loadAllQuestions(), "Carregando Favoritas...").then(() => {
+    withLoading(loadNotebookAreasOnDemand(), "Carregando Favoritas...").then(() => {
       const questions = Engine.buildFavoritesRun(ui.state, ui.favAreaFilter);
       if (!questions.length) return;
 
@@ -1117,62 +1184,12 @@
     });
   }
 
-  function startTrueOrMyth(tagFilter) {
-    const rawPool = (PQ.MINIGAMES && PQ.MINIGAMES.trueOrMyth) || [];
-    const pool = tagFilter && tagFilter !== "all" ? rawPool.filter((i) => i.tag === tagFilter) : rawPool;
-    if (!pool.length) return;
-    const seenSet = new Set(ui.state.minigames.trueOrMythSeen || []);
-    const unseen = Engine.shuffle(pool.filter((i) => !seenSet.has(i.id)));
-    const seen = Engine.shuffle(pool.filter((i) => seenSet.has(i.id)));
-    const items = Engine.shuffle([...unseen, ...seen].slice(0, Math.min(12, pool.length)));
-
-    ui.activeMinigame = {
-      type: "trueOrMyth",
-      title: tagFilter && tagFilter !== "all" ? `Verdadeiro ou Mito — ${tagFilter}` : "Verdadeiro ou Mito?",
-      items,
-      index: 0,
-      selected: null,
-      score: 0,
-      finished: false,
-      earnedXp: 0
-    };
-    ui.view = "minigame-play";
-    render();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function startMatchSet(setId) {
-    const sets = (PQ.MINIGAMES && PQ.MINIGAMES.matchSets) || [];
-    const chosen = sets.find((s) => s.id === setId) || sets[0];
-    if (!chosen) return;
-
-    const leftItems = Engine.shuffle(chosen.pairs.map((p, idx) => ({ pairIdx: idx, text: p.left })));
-    const rightItems = Engine.shuffle(chosen.pairs.map((p, idx) => ({ pairIdx: idx, text: p.right })));
-
-    ui.activeMinigame = {
-      type: "match",
-      set: chosen,
-      leftItems,
-      rightItems,
-      selectedLeft: null,
-      matchedPairIndices: [],
-      wrongFlash: null,
-      attempts: 0,
-      mistakes: 0,
-      finished: false,
-      earnedXp: 0
-    };
-    ui.view = "minigame-play";
-    render();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
   function handleMinigameAnswer(val) {
     const mg = ui.activeMinigame;
     if (!mg || mg.selected !== null) return;
     const item = mg.items[mg.index];
     mg.selected = val;
-    const ok = mg.type === "trueOrMyth" ? val === item.isTrue : val === item.correctIndex;
+    const ok = val === item.correctIndex;
     if (ok) {
       mg.score += 1;
       Sound.correct();
@@ -1199,52 +1216,6 @@
       showAchievementToasts(res.newAchievements);
       showMissionToasts(res.completedMissions);
       render();
-    }
-  }
-
-  function handleMatchClick(side, pairIdx) {
-    const mg = ui.activeMinigame;
-    if (!mg || mg.type !== "match" || mg.finished) return;
-    if (mg.matchedPairIndices.includes(pairIdx)) return;
-
-    if (side === "left") {
-      mg.selectedLeft = mg.selectedLeft === pairIdx ? null : pairIdx;
-      mg.wrongFlash = null;
-      render();
-      return;
-    }
-
-    if (mg.selectedLeft === null) return;
-    mg.attempts += 1;
-    if (mg.selectedLeft === pairIdx) {
-      mg.matchedPairIndices.push(pairIdx);
-      mg.selectedLeft = null;
-      mg.wrongFlash = null;
-      Sound.match();
-
-      if (mg.matchedPairIndices.length === mg.set.pairs.length) {
-        mg.finished = true;
-        const res = Engine.recordMinigameResult(ui.state, "match", mg.set.pairs.length, mg.set.pairs.length, {
-          setId: mg.set.id
-        });
-        mg.earnedXp = res.earnedXp;
-        Sound.complete();
-        showAchievementToasts(res.newAchievements);
-        showMissionToasts(res.completedMissions);
-      }
-      render();
-    } else {
-      mg.mistakes += 1;
-      mg.wrongFlash = { left: mg.selectedLeft, right: pairIdx };
-      Sound.wrong();
-      render();
-      setTimeout(() => {
-        if (ui.activeMinigame && ui.activeMinigame.type === "match") {
-          ui.activeMinigame.wrongFlash = null;
-          ui.activeMinigame.selectedLeft = null;
-          render();
-        }
-      }, 550);
     }
   }
 
@@ -1279,6 +1250,23 @@
     Views.renderConfirmModal(ctx);
     Views.renderAuthModal(ctx);
     if (Views.renderOnboardingModal) Views.renderOnboardingModal(ctx);
+    if (Views.renderMissionsModal) Views.renderMissionsModal(ctx);
+    if (Views.renderSyncConflictModal) Views.renderSyncConflictModal(ctx);
+
+    const caseSearch = document.getElementById("case-search-input");
+    if (caseSearch) {
+      caseSearch.addEventListener("input", (e) => {
+        const val = e.target.value;
+        const caret = e.target.selectionStart;
+        ui.caseSearchQuery = val;
+        render();
+        const nextInput = document.getElementById("case-search-input");
+        if (nextInput) {
+          nextInput.focus();
+          nextInput.setSelectionRange(caret, caret);
+        }
+      });
+    }
 
     const lgSelect = document.getElementById("lightning-area-select");
     if (lgSelect) {
@@ -1292,6 +1280,17 @@
     if (fcSelect) {
       fcSelect.addEventListener("change", (e) => {
         ui.flashcardAreaId = e.target.value;
+        render();
+      });
+    }
+
+    const focusAppSelect = document.getElementById("settings-study-focus-approach");
+    if (focusAppSelect) {
+      focusAppSelect.addEventListener("change", (e) => {
+        ui.state.settings = ui.state.settings || {};
+        ui.state.settings.studyFocusApproach = e.target.value || "";
+        Engine.saveState(ui.state);
+        Sound.match();
         render();
       });
     }
@@ -1371,9 +1370,14 @@
       closeAuthModal();
       return;
     }
+    if (e.target && e.target.getAttribute && e.target.getAttribute("data-action") === "close-missions-bg") {
+      ui.missionsModalOpen = false;
+      if (Views.renderMissionsModal) Views.renderMissionsModal(getCtx());
+      return;
+    }
 
     const target = e.target.closest(
-      "[data-action], [data-nav], [data-auth-tab], [data-onb-step], [data-set-theme], [data-set-palette], [data-set-lang], [data-set-font-size], [data-toggle-setting], [data-set-daily-goal], [data-filter-group], [data-select-trail-area], [data-filter-cat], [data-set-diff], [data-start-level], [data-start-area-general], [data-open-library], [data-open-lib-topic], [data-lib-mode], [data-lib-read-mode], [data-lib-depth], [data-lib-topic], [data-lib-clear-topic], [data-toggle-studied], [data-save-lib-note], [data-toc-scroll], [data-start-lightning], [data-lightning-opt], [data-lightning-tf], [data-start-flashcards], [data-fc-flip], [data-fc-rate], [data-fc-open-lib], [data-select-option], [data-select-tf], [data-quiz-match-side], [data-quiz-jump], [data-review-filter], [data-practice-approach], [data-select-case], [data-glossary-filter], [data-start-case], [data-case-option], [data-start-match], [data-match-side], [data-mg-answer], [data-mg-tf], [data-set-avatar], [data-toggle-fav], [data-remove-srs], [data-srs-filter], [data-create-note-from-review], [data-create-note-from-q], [data-notebook-tab], [data-fav-filter], [data-note-filter], [data-edit-note], [data-delete-note], [data-exam-area], [data-exam-expand-area], [data-exam-level], [data-exam-level-preset], [data-exam-preset], [data-exam-count], [data-exam-diff], [data-exam-timer], [data-exam-proof], [data-case-filter], [data-search-level], [data-search-lib-area], [data-search-case], [data-search-glossary], [data-search-note]"
+      "[data-action], [data-nav], [data-auth-tab], [data-onb-step], [data-set-theme], [data-set-palette], [data-set-lang], [data-set-font-size], [data-toggle-setting], [data-set-daily-goal], [data-set-study-focus], [data-modes-tab], [data-case-group], [data-case-diff], [data-case-status], [data-filter-group], [data-select-trail-area], [data-filter-cat], [data-set-diff], [data-start-level], [data-start-area-general], [data-open-library], [data-open-lib-topic], [data-lib-mode], [data-lib-read-mode], [data-lib-depth], [data-lib-topic], [data-lib-clear-topic], [data-toggle-studied], [data-save-lib-note], [data-toc-scroll], [data-start-lightning], [data-lightning-opt], [data-lightning-tf], [data-start-flashcards], [data-fc-flip], [data-fc-rate], [data-fc-open-lib], [data-select-option], [data-select-tf], [data-quiz-match-side], [data-quiz-jump], [data-review-filter], [data-practice-approach], [data-select-case], [data-glossary-filter], [data-start-case], [data-case-option], [data-mg-answer], [data-set-avatar], [data-toggle-fav], [data-remove-srs], [data-srs-filter], [data-create-note-from-review], [data-create-note-from-q], [data-notebook-tab], [data-fav-filter], [data-note-filter], [data-edit-note], [data-delete-note], [data-exam-area], [data-exam-expand-area], [data-exam-level], [data-exam-level-preset], [data-exam-preset], [data-exam-count], [data-exam-diff], [data-exam-timer], [data-exam-proof], [data-case-filter], [data-search-level], [data-search-lib-area], [data-search-case], [data-search-glossary], [data-search-note]"
     );
     if (!target) return;
 
@@ -1440,6 +1444,45 @@
       return;
     }
 
+    const setStudyFocus = target.getAttribute("data-set-study-focus");
+    if (setStudyFocus) {
+      ui.state.settings = ui.state.settings || {};
+      ui.state.settings.studyFocus = setStudyFocus;
+      Engine.saveState(ui.state);
+      Sound.match();
+      render();
+      return;
+    }
+
+    const modesTab = target.getAttribute("data-modes-tab");
+    if (modesTab) {
+      ui.modesTab = modesTab;
+      render();
+      return;
+    }
+
+    const caseGroup = target.getAttribute("data-case-group");
+    if (caseGroup) {
+      ui.caseGroupFilter = caseGroup;
+      ui.caseAreaFilter = "all";
+      render();
+      return;
+    }
+
+    const caseDiff = target.getAttribute("data-case-diff");
+    if (caseDiff) {
+      ui.caseDiffFilter = caseDiff;
+      render();
+      return;
+    }
+
+    const caseStatus = target.getAttribute("data-case-status");
+    if (caseStatus) {
+      ui.caseStatusFilter = caseStatus;
+      render();
+      return;
+    }
+
     const authTabBtn = target.getAttribute("data-auth-tab");
     if (authTabBtn) {
       openAuthModal(authTabBtn, "");
@@ -1466,8 +1509,6 @@
       ui.authBusy = true;
       ui.authError = "";
       ui.authInfo = "";
-      ui.authPrefillName = nameVal;
-      ui.authPrefillEmail = emailVal;
       Views.renderAuthModal(getCtx());
       Auth.sendPasswordReset(emailVal).then((res) => {
         ui.authBusy = false;
@@ -1475,6 +1516,48 @@
         else ui.authInfo = "Enviamos um link de redefinição de senha para o seu e-mail.";
         Views.renderAuthModal(getCtx());
       });
+      return;
+    }
+    if (action === "open-missions-modal") {
+      ui.missionsModalOpen = true;
+      if (Views.renderMissionsModal) Views.renderMissionsModal(getCtx());
+      return;
+    }
+    if (action === "close-missions-modal") {
+      ui.missionsModalOpen = false;
+      if (Views.renderMissionsModal) Views.renderMissionsModal(getCtx());
+      return;
+    }
+    if (action === "clear-case-filters") {
+      ui.caseGroupFilter = "all";
+      ui.caseAreaFilter = "all";
+      ui.caseSearchQuery = "";
+      ui.caseDiffFilter = "all";
+      ui.caseStatusFilter = "all";
+      render();
+      return;
+    }
+    if (action === "print-study-report") {
+      window.print();
+      return;
+    }
+    if (action === "sync-conflict-merge" || action === "sync-conflict-cloud") {
+      const conf = ui.syncConflict;
+      ui.syncConflict = null;
+      if (Views.renderSyncConflictModal) Views.renderSyncConflictModal(getCtx());
+      if (conf && Auth && typeof Auth.resolveSyncConflict === "function") {
+        const mode = action === "sync-conflict-merge" ? "merge" : "cloud";
+        Auth.resolveSyncConflict(mode, conf.cloudState, conf.guestState).then(() => {
+          reloadAccountState();
+          Sound.complete();
+          render();
+          showStatusToast(
+            "☁️",
+            t("syncSynced"),
+            mode === "merge" ? t("syncConflictMergedToast") : t("syncConflictCloudToast")
+          );
+        });
+      }
       return;
     }
     if (action === "sync-now") {
@@ -1511,6 +1594,21 @@
           showStatusToast("👋", "Sessão encerrada", "Você voltou para o modo visitante.");
         }
       });
+      return;
+    }
+    if (action === "pick-profile-photo") {
+      const inp = document.getElementById("profile-photo-input");
+      if (inp) inp.click();
+      return;
+    }
+    if (action === "remove-profile-photo") {
+      if (ui.state.profile && ui.state.profile.photo) {
+        ui.state.profile.photo = null;
+        Engine.saveState(ui.state);
+        Sound.match();
+        render();
+        showStatusToast("🧠", t("avatarPhotoRemovedLabel"), t("avatarPhotoRemovedTitle"));
+      }
       return;
     }
     if (action === "open-onboarding") {
@@ -1645,7 +1743,9 @@
         dyslexiaFont: false,
         keyboardShortcuts: true,
         confirmOnExit: true,
-        dailyGoal: 15
+        dailyGoal: 15,
+        studyFocus: "continuo",
+        studyFocusApproach: ""
       };
       Engine.saveState(ui.state);
       render();
@@ -1666,10 +1766,6 @@
     }
     if (action === "start-whosaid") {
       startWhoSaidIt();
-      return;
-    }
-    if (action === "start-truemyth") {
-      startTrueOrMyth(ui.tfTagFilter);
       return;
     }
     if (action === "exit-quiz") {
@@ -1791,7 +1887,7 @@
         return;
       }
       if (nav === "notebook") {
-        withLoading(Loader.loadAllQuestions(), "Abrindo Caderno de Estudos...").then(() => {
+        withLoading(loadNotebookAreasOnDemand(), "Abrindo Caderno de Estudos...").then(() => {
           ui.view = "notebook";
           render();
           window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2133,33 +2229,16 @@
       return;
     }
 
-    const startMatch = target.getAttribute("data-start-match");
-    if (startMatch) {
-      startMatchSet(startMatch);
-      return;
-    }
-
-    const matchSide = target.getAttribute("data-match-side");
-    if (matchSide) {
-      handleMatchClick(matchSide, Number(target.getAttribute("data-match-idx")));
-      return;
-    }
-
     const mgAns = target.getAttribute("data-mg-answer");
     if (mgAns !== null) {
       handleMinigameAnswer(Number(mgAns));
       return;
     }
 
-    const mgTf = target.getAttribute("data-mg-tf");
-    if (mgTf !== null) {
-      handleMinigameAnswer(mgTf === "true");
-      return;
-    }
-
     const avatar = target.getAttribute("data-set-avatar");
     if (avatar) {
       ui.state.profile.avatar = avatar;
+      ui.state.profile.photo = null;
       Engine.saveState(ui.state);
       Sound.match();
       render();
@@ -2446,23 +2525,31 @@
       const emailEl = document.getElementById("auth-email-input");
       const passEl = document.getElementById("auth-pass-input");
       const importEl = document.getElementById("auth-import-guest");
+      const focusEl = document.getElementById("auth-study-focus");
+      const focusAppEl = document.getElementById("auth-study-focus-approach");
       const nameVal = nameEl ? nameEl.value : "";
       const emailVal = emailEl ? emailEl.value : "";
       const passVal = passEl ? passEl.value : "";
       const importVal = importEl ? Boolean(importEl.checked) : false;
+      const focusVal = focusEl ? focusEl.value : "continuo";
+      const focusAppVal = focusAppEl ? focusAppEl.value : "";
 
       ui.authBusy = true;
       ui.authError = "";
       ui.authInfo = "";
       ui.authPrefillName = nameVal;
       ui.authPrefillEmail = emailVal;
+      ui.authPrefillFocus = focusVal;
+      ui.authPrefillFocusApproach = focusAppVal;
       Views.renderAuthModal(getCtx());
 
       const res = await Auth.register({
         name: nameVal,
         email: emailVal,
         password: passVal,
-        importCurrentProgress: importVal
+        importCurrentProgress: importVal,
+        studyFocus: focusVal,
+        studyFocusApproach: focusAppVal
       });
       ui.authBusy = false;
       if (!res.ok) {
@@ -2471,6 +2558,11 @@
         return;
       }
       if (res.needsConfirmation) {
+        ui.state.settings = Object.assign({}, ui.state.settings || {}, {
+          studyFocus: focusVal,
+          studyFocusApproach: focusAppVal
+        });
+        Engine.saveState(ui.state);
         ui.authTab = "login";
         ui.authPrefillEmail = res.email || emailVal;
         ui.authInfo = "Conta criada! Confirme o link enviado ao seu e-mail e depois faça login para sincronizar seu progresso.";
@@ -2508,6 +2600,11 @@
       }
       closeAuthModal();
       reloadAccountState();
+      if (res.conflict) {
+        ui.syncConflict = res.conflict;
+        render();
+        return;
+      }
       Sound.complete();
       render();
       showStatusToast("☁️", "Login realizado!", `Progresso sincronizado para ${res.account.displayName}.`);
@@ -2566,6 +2663,11 @@
         closeAuthModal();
         return;
       }
+      if (ui.missionsModalOpen) {
+        ui.missionsModalOpen = false;
+        if (Views.renderMissionsModal) Views.renderMissionsModal(getCtx());
+        return;
+      }
       if (ui.searchOpen) {
         ui.searchOpen = false;
         Views.renderSearchModal(getCtx());
@@ -2618,19 +2720,30 @@
   });
 
   window.addEventListener("DOMContentLoaded", () => {
+    const photoInp = document.getElementById("profile-photo-input");
+    if (photoInp) {
+      photoInp.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (file) processProfilePhotoFile(file);
+      });
+    }
     render();
     if (Auth && typeof Auth.setSyncListener === "function") {
-      Auth.setSyncListener(({ status }) => {
+      Auth.setSyncListener(({ status, lastSyncedAt }) => {
         const badge = document.getElementById("cloud-sync-badge");
         if (!badge) return;
+        const hhmm = Auth.formatSyncTime ? Auth.formatSyncTime(lastSyncedAt) : "";
         badge.textContent =
           status === "syncing"
-            ? "🔄 Sincronizando..."
+            ? t("syncSyncing")
             : status === "offline"
-            ? "📴 Offline (salvo localmente)"
+            ? t("syncOffline")
             : status === "error"
-            ? "⚠️ Erro na sincronização"
-            : "☁️ Sincronizado na nuvem";
+            ? t("syncError")
+            : hhmm
+            ? t("syncSyncedAt", { time: hhmm })
+            : t("syncSynced");
       });
     }
     if (Auth && typeof Auth.init === "function") {

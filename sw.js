@@ -1,10 +1,12 @@
-const CACHE_NAME = "psicoquest-v2-offline-14";
+const CACHE_NAME = "psicoquest-v2-offline-20";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./icons/icon.svg",
-  "./css/styles.css",
+  "./css/base.css",
+  "./css/components.css",
+  "./css/views.css",
   "./js/data/approaches.js",
   "./js/i18n.js",
   "./js/i18n_content.js",

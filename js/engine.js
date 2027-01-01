@@ -65,7 +65,8 @@
     return {
       profile: {
         name: "Estudante de Psicologia",
-        avatar: "🧠"
+        avatar: "🧠",
+        photo: null
       },
       xp: 0,
       streak: 0,
@@ -82,7 +83,9 @@
         dyslexiaFont: false,
         keyboardShortcuts: true,
         confirmOnExit: true,
-        dailyGoal: 15 // 10 | 15 | 30 | 50
+        dailyGoal: 15, // 10 | 15 | 30 | 50
+        studyFocus: "continuo", // 'continuo' | 'faculdade' | 'concurso' | 'clinica'
+        studyFocusApproach: "" // '' (none) or any approachId (e.g. 'tcc', 'psicanalise', ...)
       },
       dailyAnswered: {},
       onboardingCompleted: false,
@@ -797,7 +800,65 @@
   /**
    * Daily Challenge: Mixes across all 10 areas (15 questions total, honoring adaptive difficulty!)
    */
-  function buildDailyRun(state) {
+  const PREFIX_TO_AREA = {
+    tcc: "tcc",
+    psi: "psicanalise",
+    beh: "behaviorismo",
+    hum: "humanismo",
+    jung: "jung",
+    sis: "sistemica",
+    ppb: "ppb",
+    des: "desenvolvimento",
+    neu: "neuropsicologia",
+    pat: "psicopatologia",
+    esc: "escolar",
+    ava: "avaliacao",
+    hos: "hospitalar",
+    esp: "esporte",
+    jur: "juridica",
+    soc: "social",
+    pot: "pot",
+    pes: "pesquisa",
+    sae: "saude_etica"
+  };
+
+  function inferAreaIdFromQuestionId(qid) {
+    if (!qid || typeof qid !== "string") return null;
+    const prefix = qid.split("-")[0].toLowerCase();
+    return PREFIX_TO_AREA[prefix] || null;
+  }
+
+  function getNotebookReferencedAreas(state) {
+    const areaSet = new Set();
+    let fallbackAll = false;
+    const srs = (state && state.srs) || {};
+    for (const [qid, rec] of Object.entries(srs)) {
+      if (rec && (rec.box || 0) >= 4) continue;
+      const aId = (rec && rec.approachId) || inferAreaIdFromQuestionId(qid);
+      if (aId) areaSet.add(aId);
+      else fallbackAll = true;
+    }
+    const favs = (state && state.favorites) || [];
+    for (const qid of favs) {
+      const aId = inferAreaIdFromQuestionId(qid);
+      if (aId) areaSet.add(aId);
+      else fallbackAll = true;
+    }
+    return { areaIds: Array.from(areaSet), fallbackAll };
+  }
+
+  function pickDailyTargetAreas(state) {
+    const today = getTodayKey();
+    const dailyRecord = (state && state.daily && state.daily[today]) || { plays: 0 };
+    const approaches = window.PsicoQuest.APPROACHES || [];
+    const isFirstOfficialRun = (dailyRecord.plays || 0) === 0;
+    const rng = isFirstOfficialRun ? mulberry32(hashString("psicoquest-daily-v2-" + today)) : Math.random;
+    const shuffledAreas = shuffle(approaches, rng);
+    const chosen = shuffledAreas.slice(0, Math.min(10, shuffledAreas.length));
+    return chosen.map((a) => a.id);
+  }
+
+  function buildDailyRun(state, targetAreaIds) {
     const today = getTodayKey();
     const dailyRecord = state.daily[today] || {
       completed: false,
@@ -816,15 +877,20 @@
     const lastRunToday = new Set(dailyRecord.lastRunIds || []);
     const profile = getAdaptiveProfile(state, null, totalCount);
 
-    // Pick 1-2 questions from each of the 10 areas until we have 15
-    const shuffledAreas = shuffle(approaches, rng);
+    // Use the pre-selected target areas (10 areas loaded on demand) or pick deterministically
+    const pickedIds = Array.isArray(targetAreaIds) && targetAreaIds.length > 0 ? targetAreaIds : pickDailyTargetAreas(state);
+    const targetAreas = pickedIds
+      .map((id) => approaches.find((a) => a.id === id))
+      .filter(Boolean);
+    const activeAreas = targetAreas.length > 0 ? targetAreas : shuffle(approaches, rng).slice(0, 10);
+
     const collected = [];
     const usedIds = new Set();
 
-    // First round: 1 from each area (10 questions), second round: +1 from 5 areas = 15
-    const slotsPerArea = shuffledAreas.map((_, idx) => (idx < 5 ? 2 : 1));
+    // First 5 areas get 2 questions, remaining 5 get 1 question = 15 total
+    const slotsPerArea = activeAreas.map((_, idx) => (idx < 5 ? 2 : 1));
 
-    shuffledAreas.forEach((approach, idx) => {
+    activeAreas.forEach((approach, idx) => {
       const want = slotsPerArea[idx];
       const areaItems = [];
       for (const lvl of approach.levels) {
@@ -958,17 +1024,19 @@
 
   function registerSrsSuccess(state, questionId) {
     const rec = state.srs[questionId];
-    if (!rec) return;
+    if (!rec) return false;
     const today = getTodayKey();
     const nextBox = Math.min(4, (rec.box || 0) + 1);
     if (nextBox >= 4) {
       // Auto-clear mastered error to keep the 30-error window dedicated to active mistakes
       delete state.srs[questionId];
       state.srsMasteredTotal = (state.srsMasteredTotal || 0) + 1;
+      return true;
     } else {
       rec.box = nextBox;
       rec.lastReviewed = today;
       rec.nextReviewDate = addDaysToDateKey(today, SRS_INTERVALS[nextBox] || 1);
+      return false;
     }
   }
 
@@ -1327,6 +1395,7 @@
     const missedIds = runInfo.answers.filter((a) => !a.isCorrect).map((a) => a.question.id);
 
     // Update SRS Error Notebook (for MCQ questions that exist in questionsByLevel) + T/F and Match counters
+    let srsMasteredDelta = 0;
     for (const ans of runInfo.answers) {
       if (ans.question.type === "tf" && ans.isCorrect) {
         state.tfCorrect = (state.tfCorrect || 0) + 1;
@@ -1337,7 +1406,9 @@
         if (!ans.isCorrect) {
           registerSrsError(state, ans.question.id, ans.question.levelId, ans.question.approachId);
         } else if (state.srs[ans.question.id]) {
-          registerSrsSuccess(state, ans.question.id);
+          if (registerSrsSuccess(state, ans.question.id)) {
+            srsMasteredDelta += 1;
+          }
         }
       }
     }
@@ -1416,6 +1487,8 @@
       tfCorrect,
       matchCorrect,
       srsSessions: runInfo.mode === "srs" ? 1 : 0,
+      srsCorrect: runInfo.mode === "srs" ? runInfo.correctCount : 0,
+      srsMastered: srsMasteredDelta,
       examsCompleted: runInfo.mode === "exam" ? 1 : 0,
       examProofCompleted: runInfo.mode === "exam" && runInfo.proofMode ? 1 : 0,
       modeTag
@@ -1983,36 +2056,138 @@
     return dueCount;
   }
 
+  const FOCUS_GROUP_ORDER = {
+    continuo: ["bases", "abordagem", "clinica_saude", "contextos"],
+    faculdade: ["bases", "abordagem", "clinica_saude", "contextos"],
+    concurso: ["clinica_saude", "contextos", "bases", "abordagem"],
+    clinica: ["abordagem", "clinica_saude", "bases", "contextos"]
+  };
+
+  function getAxisMasterySummary(state) {
+    const approaches = window.PsicoQuest.APPROACHES || [];
+    const axisIds = ["bases", "abordagem", "clinica_saude", "contextos"];
+    const studiedSet = new Set((state && state.studiedTopics) || []);
+    return axisIds.map((axisId) => {
+      const groupApps = approaches.filter((a) => a.group === axisId);
+      let completedLevels = 0;
+      let totalLevels = 0;
+      let stars = 0;
+      let maxStars = 0;
+      let studiedTopics = 0;
+      let totalTopics = 0;
+      for (const app of groupApps) {
+        totalTopics += 1 + app.levels.length;
+        if (studiedSet.has(`area:${app.id}`)) studiedTopics += 1;
+        for (const lvl of app.levels) {
+          totalLevels += 1;
+          maxStars += 3;
+          const ls = getLevelStats(lvl.id, state);
+          stars += ls.stars;
+          if (ls.plays > 0) completedLevels += 1;
+          if (studiedSet.has(lvl.id)) studiedTopics += 1;
+        }
+      }
+      return {
+        id: axisId,
+        areasCount: groupApps.length,
+        completedLevels,
+        totalLevels,
+        stars,
+        maxStars,
+        pct: maxStars ? Math.round((stars / maxStars) * 100) : 0,
+        studiedTopics,
+        totalTopics
+      };
+    });
+  }
+
   function getRecommendedNextLevel(state) {
     const approaches = window.PsicoQuest.APPROACHES || [];
+    const focus = (state && state.settings && state.settings.studyFocus) || "continuo";
+    const focusApproachId = (state && state.settings && state.settings.studyFocusApproach) || "";
+    const groupOrder = FOCUS_GROUP_ORDER[focus] || FOCUS_GROUP_ORDER.continuo;
+
+    const focusReasonKey =
+      focus === "concurso"
+        ? "recFocusConcurso"
+        : focus === "clinica"
+        ? "recFocusClinica"
+        : focus === "faculdade"
+        ? "recFocusFaculdade"
+        : null;
+
+    // 1) If user chose a specific approach/area focus, gently guide to it first without locking anything else
+    if (focusApproachId) {
+      const focusApp = approaches.find((a) => a.id === focusApproachId);
+      if (focusApp) {
+        if (state && state.lastLevelId) {
+          const idx = focusApp.levels.findIndex((l) => l.id === state.lastLevelId);
+          if (idx >= 0) {
+            const curProg = state.levels && state.levels[state.lastLevelId];
+            if (!curProg || (curProg.bestScore || 0) < Math.ceil((curProg.bestTotal || 15) * 0.7)) {
+              return { approach: focusApp, level: focusApp.levels[idx], reasonKey: focusReasonKey || "recFocusApproach" };
+            }
+            const nextInFocus = focusApp.levels
+              .slice(idx + 1)
+              .find((l) => !(state.levels && state.levels[l.id] && state.levels[l.id].plays > 0));
+            if (nextInFocus) {
+              return { approach: focusApp, level: nextInFocus, reasonKey: focusReasonKey || "recFocusApproach" };
+            }
+          }
+        }
+        const firstUnplayedInFocus = focusApp.levels.find(
+          (l) => !(state && state.levels && state.levels[l.id] && state.levels[l.id].plays > 0)
+        );
+        if (firstUnplayedInFocus) {
+          return {
+            approach: focusApp,
+            level: firstUnplayedInFocus,
+            reasonKey: focusReasonKey || "recFocusApproach"
+          };
+        }
+      }
+    }
+
+    const orderedApproaches = approaches.slice().sort((a, b) => {
+      const ia = groupOrder.indexOf(a.group);
+      const ib = groupOrder.indexOf(b.group);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
     if (state && state.lastLevelId) {
       for (const app of approaches) {
         const idx = app.levels.findIndex((l) => l.id === state.lastLevelId);
         if (idx >= 0) {
-          const curProg = state.levels && state.levels[state.lastLevelId];
-          if (!curProg || (curProg.bestScore || 0) < Math.ceil((curProg.bestTotal || 15) * 0.7)) {
-            return { approach: app, level: app.levels[idx], reasonKey: "recContinue" };
-          }
-          const nextInArea = app.levels
-            .slice(idx + 1)
-            .find((l) => !(state.levels && state.levels[l.id] && state.levels[l.id].plays > 0));
-          if (nextInArea) {
-            return { approach: app, level: nextInArea, reasonKey: "recNextInArea" };
+          const matchesFocus = focus === "continuo" || app.group === groupOrder[0];
+          if (matchesFocus) {
+            const curProg = state.levels && state.levels[state.lastLevelId];
+            if (!curProg || (curProg.bestScore || 0) < Math.ceil((curProg.bestTotal || 15) * 0.7)) {
+              return { approach: app, level: app.levels[idx], reasonKey: "recContinue" };
+            }
+            const nextInArea = app.levels
+              .slice(idx + 1)
+              .find((l) => !(state.levels && state.levels[l.id] && state.levels[l.id].plays > 0));
+            if (nextInArea) {
+              return { approach: app, level: nextInArea, reasonKey: "recNextInArea" };
+            }
           }
         }
       }
     }
-    for (const app of approaches) {
-      const firstUnplayed = app.levels.find((l) => !(state && state.levels && state.levels[l.id] && state.levels[l.id].plays > 0));
+
+    for (const app of orderedApproaches) {
+      const firstUnplayed = app.levels.find(
+        (l) => !(state && state.levels && state.levels[l.id] && state.levels[l.id].plays > 0)
+      );
       if (firstUnplayed) {
         return {
           approach: app,
           level: firstUnplayed,
-          reasonKey: state && state.totalAnswered > 0 ? "recNextSuggested" : "recStartBase"
+          reasonKey: focusReasonKey || (state && state.totalAnswered > 0 ? "recNextSuggested" : "recStartBase")
         };
       }
     }
-    const firstApp = approaches[0];
+    const firstApp = orderedApproaches[0] || approaches[0];
     return firstApp && firstApp.levels[0]
       ? { approach: firstApp, level: firstApp.levels[0], reasonKey: "recReviewTrail" }
       : null;
@@ -2199,6 +2374,18 @@
       ctaType: "nav",
       ctaTarget: "modes"
     },
+    {
+      id: "easy-srs-session",
+      difficulty: "facil",
+      xp: 50,
+      icon: "🔁",
+      title: "Revisão Inteligente",
+      desc: "Conclua 1 sessão no Caderno de Erros (SRS) hoje.",
+      stat: "srsSessions",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "notebook"
+    },
 
     // ===== MÉDIA (+100 XP) =====
     {
@@ -2297,6 +2484,18 @@
       ctaType: "nav",
       ctaTarget: "modes"
     },
+    {
+      id: "med-srs-correct-5",
+      difficulty: "medio",
+      xp: 100,
+      icon: "🧩",
+      title: "Corrigindo a Rota",
+      desc: "Acerte 5 questões em sessões de Revisão de Erros (SRS) hoje.",
+      stat: "srsCorrect",
+      target: 5,
+      ctaType: "nav",
+      ctaTarget: "notebook"
+    },
 
     // ===== DIFÍCIL (+180 XP) =====
     {
@@ -2394,6 +2593,18 @@
       target: 5,
       ctaType: "nav",
       ctaTarget: "modes"
+    },
+    {
+      id: "hard-srs-master",
+      difficulty: "dificil",
+      xp: 180,
+      icon: "🛡️",
+      title: "Erro Superado",
+      desc: "Domine e limpe 1 questão do Caderno de Erros (SRS) hoje.",
+      stat: "srsMastered",
+      target: 1,
+      ctaType: "nav",
+      ctaTarget: "notebook"
     }
   ];
 
@@ -2409,6 +2620,8 @@
       tfCorrect: 0,
       matchCorrect: 0,
       srsSessions: 0,
+      srsCorrect: 0,
+      srsMastered: 0,
       flashcardsReviewed: 0,
       lightningPlays: 0,
       lightningBest: 0,
@@ -2481,6 +2694,8 @@
         "tfCorrect",
         "matchCorrect",
         "srsSessions",
+        "srsCorrect",
+        "srsMastered",
         "flashcardsReviewed",
         "lightningPlays",
         "casesCompleted",
@@ -2660,6 +2875,143 @@
     return fresh;
   }
 
+  function hasMeaningfulProgress(state) {
+    if (!state || typeof state !== "object") return false;
+    return (
+      (state.xp || 0) > 0 ||
+      (state.totalAnswered || 0) > 0 ||
+      (Array.isArray(state.notes) && state.notes.length > 0) ||
+      (Array.isArray(state.favorites) && state.favorites.length > 0) ||
+      Object.keys(state.cases || {}).length > 0 ||
+      (state.flashcardsReviewedTotal || 0) > 0
+    );
+  }
+
+  function mergeCloudAndLocalStates(cloudRaw, localRaw) {
+    const c = mergeParsedState(cloudRaw);
+    const l = mergeParsedState(localRaw);
+    const out = mergeParsedState(c);
+
+    out.xp = Math.max(c.xp || 0, l.xp || 0);
+    out.streak = Math.max(c.streak || 0, l.streak || 0);
+    if (l.lastPlayedDate && (!c.lastPlayedDate || l.lastPlayedDate > c.lastPlayedDate)) {
+      out.lastPlayedDate = l.lastPlayedDate;
+    }
+    out.totalAnswered = Math.max(c.totalAnswered || 0, l.totalAnswered || 0);
+    out.totalCorrect = Math.max(c.totalCorrect || 0, l.totalCorrect || 0);
+    out.tfCorrect = Math.max(c.tfCorrect || 0, l.tfCorrect || 0);
+    out.matchCorrect = Math.max(c.matchCorrect || 0, l.matchCorrect || 0);
+    out.perfectRuns = Math.max(c.perfectRuns || 0, l.perfectRuns || 0);
+    out.examsCompleted = Math.max(c.examsCompleted || 0, l.examsCompleted || 0);
+    out.srsMasteredTotal = Math.max(c.srsMasteredTotal || 0, l.srsMasteredTotal || 0);
+    out.srsSessionsCompleted = Math.max(c.srsSessionsCompleted || 0, l.srsSessionsCompleted || 0);
+    out.flashcardsReviewedTotal = Math.max(c.flashcardsReviewedTotal || 0, l.flashcardsReviewedTotal || 0);
+
+    if (!out.profile.photo && l.profile && l.profile.photo) {
+      out.profile.photo = l.profile.photo;
+    }
+
+    out.favorites = Array.from(new Set([...(c.favorites || []), ...(l.favorites || [])]));
+    out.libraryAreasRead = Array.from(new Set([...(c.libraryAreasRead || []), ...(l.libraryAreasRead || [])]));
+    out.studiedTopics = Array.from(new Set([...(c.studiedTopics || []), ...(l.studiedTopics || [])]));
+    out.achievements = Array.from(new Set([...(c.achievements || []), ...(l.achievements || [])]));
+
+    // Merge notes deduplicated by id (keeping latest updatedAt)
+    const noteMap = new Map();
+    for (const n of [...(c.notes || []), ...(l.notes || [])]) {
+      if (!n || !n.id) continue;
+      const prev = noteMap.get(n.id);
+      if (!prev || (n.updatedAt || "") > (prev.updatedAt || "")) {
+        noteMap.set(n.id, n);
+      }
+    }
+    out.notes = Array.from(noteMap.values()).sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+
+    // Merge levels
+    const allLvlKeys = new Set([...Object.keys(c.levels || {}), ...Object.keys(l.levels || {})]);
+    out.levels = {};
+    for (const k of allLvlKeys) {
+      const cl = c.levels[k];
+      const ll = l.levels[k];
+      if (!cl) {
+        out.levels[k] = ll;
+      } else if (!ll) {
+        out.levels[k] = cl;
+      } else {
+        out.levels[k] = {
+          plays: Math.max(cl.plays || 0, ll.plays || 0),
+          bestScore: Math.max(cl.bestScore || 0, ll.bestScore || 0),
+          bestTotal: Math.max(cl.bestTotal || 15, ll.bestTotal || 15),
+          lastRunIds: cl.lastRunIds || ll.lastRunIds || [],
+          seenIds: Array.from(new Set([...(cl.seenIds || []), ...(ll.seenIds || [])])),
+          missedIds: Array.from(new Set([...(cl.missedIds || []), ...(ll.missedIds || [])]))
+        };
+      }
+    }
+
+    // Merge cases
+    const allCaseKeys = new Set([...Object.keys(c.cases || {}), ...Object.keys(l.cases || {})]);
+    out.cases = {};
+    for (const k of allCaseKeys) {
+      const cc = c.cases[k];
+      const lc = l.cases[k];
+      if (!cc) out.cases[k] = lc;
+      else if (!lc) out.cases[k] = cc;
+      else {
+        out.cases[k] = {
+          bestPoints: Math.max(cc.bestPoints || 0, lc.bestPoints || 0),
+          maxPoints: Math.max(cc.maxPoints || 10, lc.maxPoints || 10),
+          plays: Math.max(cc.plays || 0, lc.plays || 0)
+        };
+      }
+    }
+
+    // Merge SRS (keeping more recent record, then prune to 30)
+    out.srs = Object.assign({}, c.srs || {});
+    for (const [qid, rec] of Object.entries(l.srs || {})) {
+      if (!out.srs[qid] || getSrsTimestamp(rec) > getSrsTimestamp(out.srs[qid])) {
+        out.srs[qid] = rec;
+      }
+    }
+    cleanMasteredAndPruneSrs(out);
+
+    // Merge examHistory deduplicated by id
+    const examMap = new Map();
+    for (const ex of [...(c.examHistory || []), ...(l.examHistory || [])]) {
+      if (ex && ex.id) examMap.set(ex.id, ex);
+    }
+    out.examHistory = Array.from(examMap.values())
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+      .slice(0, 30);
+
+    // Merge dailyAnswered
+    out.dailyAnswered = Object.assign({}, c.dailyAnswered || {});
+    for (const [dk, val] of Object.entries(l.dailyAnswered || {})) {
+      out.dailyAnswered[dk] = Math.max(out.dailyAnswered[dk] || 0, val || 0);
+    }
+
+    // Merge flashcardsSrs
+    out.flashcardsSrs = Object.assign({}, c.flashcardsSrs || {});
+    for (const [fid, frec] of Object.entries(l.flashcardsSrs || {})) {
+      if (!out.flashcardsSrs[fid] || (frec.reviews || 0) > (out.flashcardsSrs[fid].reviews || 0)) {
+        out.flashcardsSrs[fid] = frec;
+      }
+    }
+
+    // Merge lightning
+    out.lightning = {
+      plays: Math.max((c.lightning && c.lightning.plays) || 0, (l.lightning && l.lightning.plays) || 0),
+      bestScore: Math.max((c.lightning && c.lightning.bestScore) || 0, (l.lightning && l.lightning.bestScore) || 0),
+      bestByArea: Object.assign({}, (c.lightning && c.lightning.bestByArea) || {})
+    };
+    for (const [ak, av] of Object.entries((l.lightning && l.lightning.bestByArea) || {})) {
+      out.lightning.bestByArea[ak] = Math.max(out.lightning.bestByArea[ak] || 0, av || 0);
+    }
+
+    evaluateAchievements(out);
+    return out;
+  }
+
   window.PsicoQuest.Engine = {
     AVATARS,
     AVATAR_CATEGORIES,
@@ -2670,6 +3022,8 @@
     loadState,
     saveState,
     mergeParsedState,
+    hasMeaningfulProgress,
+    mergeCloudAndLocalStates,
     createFreshState: defaultState,
     saveExamConfig,
     recordExamHistory,
@@ -2684,6 +3038,8 @@
     findQuestionById,
     buildLevelRun,
     buildAreaGeneralRun,
+    pickDailyTargetAreas,
+    getNotebookReferencedAreas,
     buildDailyRun,
     MAX_SRS_ERRORS,
     getSrsSummary,
@@ -2709,6 +3065,7 @@
     recordLightningResult,
     getAllFlashcards,
     getDueFlashcardsCount,
+    getAxisMasterySummary,
     getRecommendedNextLevel,
     getFlashcardStats,
     buildFlashcardSession,

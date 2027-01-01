@@ -367,14 +367,53 @@
                 ? `<button class="btn btn-secondary" data-open-library="${res.approachId}">${ICONS.book} ${escapeHtml(t("navLibrary"))}</button>`
                 : ""
             }
+            <button class="btn btn-secondary" data-action="print-study-report">
+              🖨️ ${escapeHtml(res.mode === "exam" ? t("printExamBtn") : t("printPdfBtn"))}
+            </button>
             <button class="btn btn-secondary" data-nav="trails">${escapeHtml(t("resultsGoTrails"))}</button>
             <button class="btn btn-ghost" data-nav="home">${escapeHtml(t("navHome"))}</button>
           </div>
 
           ${
             res.areaBreakdown && res.areaBreakdown.length > 1
-              ? `
+              ? (() => {
+                  const ranked = res.areaBreakdown
+                    .map((b) => Object.assign({}, b, { pct: b.total ? Math.round((b.correct / b.total) * 100) : 0 }))
+                    .sort((a, b) => b.pct - a.pct || b.correct - a.correct);
+                  const strongest = ranked[0];
+                  const weakest = ranked[ranked.length - 1];
+                  return `
             <div style="text-align:left;margin-bottom:22px">
+              <div class="results-insight-banner">
+                <div class="results-insight-head">
+                  <strong>💡 ${escapeHtml(t("resultsInsightTitle"))}</strong>
+                </div>
+                <div class="results-insight-cols">
+                  <div class="insight-pill is-strong">
+                    <span>🏆 ${escapeHtml(t("resultsStrongestLabel"))}</span>
+                    <strong>${escapeHtml(strongest.name)} — ${strongest.pct}% (${strongest.correct}/${strongest.total})</strong>
+                  </div>
+                  <div class="insight-pill is-weak">
+                    <span>🎯 ${escapeHtml(t("resultsWeakestLabel"))}</span>
+                    <strong>${escapeHtml(weakest.name)} — ${weakest.pct}% (${weakest.correct}/${weakest.total})</strong>
+                  </div>
+                </div>
+                ${
+                  weakest.id && weakest.id !== "geral"
+                    ? `
+                      <div class="results-insight-actions">
+                        <button type="button" class="btn btn-secondary" style="padding:7px 13px;font-size:0.82rem" data-open-library="${weakest.id}">
+                          ${ICONS.bookOpen} ${escapeHtml(t("resultsReviewLibBtn"))}
+                        </button>
+                        <button type="button" class="btn btn-primary" style="padding:7px 13px;font-size:0.82rem;background:${weakest.color}" data-practice-approach="${weakest.id}">
+                          ${ICONS.play} ${escapeHtml(t("resultsPracticeAreaBtn"))}
+                        </button>
+                      </div>
+                    `
+                    : ""
+                }
+              </div>
+
               <h3 style="margin:0 0 10px;font-size:1rem">📊 Desempenho por Área</h3>
               <div class="exam-breakdown-grid">
                 ${res.areaBreakdown
@@ -395,7 +434,8 @@
                   .join("")}
               </div>
             </div>
-          `
+          `;
+                })()
               : ""
           }
 

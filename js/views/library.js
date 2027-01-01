@@ -19,10 +19,10 @@
       return `
         <main class="container animate-in">
           <div class="back-bar">
-            <button class="btn btn-secondary" data-lib-mode="hub">${ICONS.arrowLeft} Voltar à Biblioteca</button>
+            <button class="btn btn-secondary" data-lib-mode="hub">${ICONS.arrowLeft} ${escapeHtml(t("libBackToHub"))}</button>
           </div>
-          <h1 class="section-heading" style="margin-top:0">Comparador Interativo: 1 Situação, 6 Olhares</h1>
-          <p class="section-sub">Compare lado a lado como diferentes abordagens clínicas explicam o mesmo problema cotidiano.</p>
+          <h1 class="section-heading" style="margin-top:0">${escapeHtml(t("libCompTitle"))}</h1>
+          <p class="section-sub">${escapeHtml(t("libCompSub"))}</p>
 
           <section class="comparator-box">
             <div class="chip-group">
@@ -36,7 +36,7 @@
                 )
                 .join("")}
             </div>
-            <div class="case-vignette"><strong>Caso:</strong> ${escapeHtml(selectedCase.vignette)}</div>
+            <div class="case-vignette"><strong>${escapeHtml(t("libCompCaseLabel"))}</strong> ${escapeHtml(selectedCase.vignette)}</div>
             <div class="perspectives-grid">
               ${comparatorApproaches
                 .map(
@@ -72,21 +72,21 @@
       return `
         <main class="container animate-in">
           <div class="back-bar">
-            <button class="btn btn-secondary" data-lib-mode="hub">${ICONS.arrowLeft} Voltar à Biblioteca</button>
+            <button class="btn btn-secondary" data-lib-mode="hub">${ICONS.arrowLeft} ${escapeHtml(t("libBackToHub"))}</button>
           </div>
-          <h1 class="section-heading" style="margin-top:0">Glossário Descomplicado (${lib.glossary.length} termos)</h1>
-          <p class="section-sub">Pesquise termos de qualquer abordagem ou área em linguagem simples.</p>
+          <h1 class="section-heading" style="margin-top:0">${escapeHtml(t("libGlosTitle", { n: lib.glossary.length }))}</h1>
+          <p class="section-sub">${escapeHtml(t("libGlosSub"))}</p>
 
           <div class="glossary-controls">
             <input
               type="search"
               id="glossary-search"
               class="search-input"
-              placeholder="Buscar termo (ex: SATEPSI, reforço negativo, recalque, ZDP, heurística)..."
+              placeholder="${escapeHtml(t("libGlosSearchPlaceholder"))}"
               value="${escapeHtml(ui.glossaryQuery)}"
             />
             <div class="chip-group">
-              <button class="filter-chip ${ui.glossaryApproachFilter === "all" ? "active" : ""}" data-glossary-filter="all">Todos</button>
+              <button class="filter-chip ${ui.glossaryApproachFilter === "all" ? "active" : ""}" data-glossary-filter="all">${escapeHtml(t("libAll"))}</button>
               ${glossaryApproaches
                 .map(
                   (name) => `
@@ -115,7 +115,7 @@
                 `
                     )
                     .join("")
-                : `<p style="color:var(--text-muted)">Nenhum termo encontrado para "${escapeHtml(ui.glossaryQuery)}".</p>`
+                : `<p style="color:var(--text-muted)">${escapeHtml(t("libGlosEmpty", { q: ui.glossaryQuery }))}</p>`
             }
           </div>
         </main>
@@ -179,19 +179,19 @@
       const renderDepthSwitch = () => `
         <div class="depth-toggle-bar" style="--accent:${selectedApproach.color}">
           <div class="depth-toggle-info">
-            <strong>${isFull ? "📖 Modo Conteúdo Completo (Manual de Estudo)" : "⚡ Modo Conteúdo Reduzido (Revisão Rápida)"}</strong>
+            <strong>${escapeHtml(isFull ? t("libDepthFullTitle") : t("libDepthQuickTitle"))}</strong>
             <span>${
               isFull
-                ? "Exibindo epistemologia, autores, conceitos destrinchados em profundidade, metodologia, diagramas, autoavaliação e bibliografia acadêmica."
-                : "Exibindo síntese direta, conceitos-chave traduzidos, exemplos e referências para revisão ágil."
+                ? escapeHtml(t("libDepthFullDesc"))
+                : escapeHtml(t("libDepthQuickDesc"))
             }</span>
           </div>
           <div class="depth-segmented" role="group" aria-label="Profundidade da leitura">
             <button class="depth-btn ${!isFull ? "active" : ""}" data-lib-depth="reduzido">
-              ${ICONS.zap} Reduzido
+              ${ICONS.zap} ${escapeHtml(t("libReduced"))}
             </button>
             <button class="depth-btn ${isFull ? "active" : ""}" data-lib-depth="completo">
-              ${ICONS.bookOpen} Completo
+              ${ICONS.bookOpen} ${escapeHtml(t("libComplete"))}
             </button>
           </div>
         </div>
@@ -228,12 +228,12 @@
             <div class="study-actions-bar">
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                 <button class="btn-studied ${areaIsStudied ? "is-done" : ""}" data-toggle-studied="${areaStudyKey}">
-                  ${ICONS.check} ${areaIsStudied ? "Manual estudado ✓" : "Marcar manual como estudado"}
+                  ${ICONS.check} ${escapeHtml(areaIsStudied ? t("libManualStudied") : t("libMarkManualStudied"))}
                 </button>
-                <span class="reading-time-pill">${ICONS.clock} Leitura: ~${readMins} min</span>
+                <span class="reading-time-pill">${ICONS.clock} ${escapeHtml(t("libReadTime", { m: readMins }))}</span>
               </div>
               <button class="btn btn-secondary" style="padding:7px 13px;font-size:0.83rem" data-save-lib-note="${selectedApproach.id}" data-note-topic-title="${escapeHtml("Resumo: " + selectedApproach.name)}">
-                ${ICONS.edit} Salvar anotação no Caderno
+                ${ICONS.edit} ${escapeHtml(t("libSaveNoteBtn"))}
               </button>
             </div>
 
@@ -562,12 +562,12 @@
               <div class="study-actions-bar">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                   <button class="btn-studied ${topicStudied ? "is-done" : ""}" data-toggle-studied="${activeTopicLvl.id}">
-                    ${ICONS.check} ${topicStudied ? "Tema estudado ✓" : "Marcar como estudado"}
+                    ${ICONS.check} ${escapeHtml(topicStudied ? t("libStudiedDone") : t("libMarkStudied"))}
                   </button>
-                  <span class="reading-time-pill">${ICONS.clock} Leitura: ~${tpReadMins} min</span>
+                  <span class="reading-time-pill">${ICONS.clock} ${escapeHtml(t("libReadTime", { m: tpReadMins }))}</span>
                 </div>
                 <button class="btn btn-secondary" style="padding:7px 13px;font-size:0.83rem" data-save-lib-note="${selectedApproach.id}" data-note-topic-title="${escapeHtml(activeTopicLvl.title)}">
-                  ${ICONS.edit} Salvar anotação no Caderno
+                  ${ICONS.edit} ${escapeHtml(t("libSaveNoteBtn"))}
                 </button>
               </div>
 
@@ -723,10 +723,10 @@
 
               <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:22px">
                 <button class="btn btn-primary" style="background:${selectedApproach.color}" data-start-level="${activeTopicLvl.id}">
-                  ${ICONS.play} Praticar este tema no Quiz (15 perguntas)
+                  ${ICONS.play} ${escapeHtml(t("libPracticeTopicBtn"))}
                 </button>
                 <button class="btn btn-secondary" data-lib-read-mode="all">
-                  ${ICONS.bookOpen} Voltar ao manual completo de ${escapeHtml(selectedApproach.name)}
+                  ${ICONS.bookOpen} ${escapeHtml(t("libBackManualBtn", { area: locArea(selectedApproach).name }))}
                 </button>
               </div>
             </article>
@@ -751,7 +751,7 @@
                   <h4>${escapeHtml(locLevel(lvl))}</h4>
                   <p>${escapeHtml(lvl.subtitle)}</p>
                   <span style="font-size:0.8rem;font-weight:700;color:${selectedApproach.color};margin-top:4px;display:inline-flex;align-items:center;gap:4px">
-                    ${isFull ? "Ler estudo completo" : "Ler resumo rápido"} ${ICONS.arrowRight}
+                    ${escapeHtml(isFull ? t("libReadFullLink") : t("libReadQuickLink"))} ${ICONS.arrowRight}
                   </span>
                 </button>
               `;
@@ -767,13 +767,13 @@
       return `
         <main class="container animate-in">
           <div class="back-bar">
-            <button class="btn btn-secondary" data-lib-mode="hub">${ICONS.arrowLeft} Todas as Áreas da Biblioteca</button>
+            <button class="btn btn-secondary" data-lib-mode="hub">${ICONS.arrowLeft} ${escapeHtml(t("libBackToAllAreas"))}</button>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn btn-secondary" data-start-flashcards="${selectedApproach.id}">
-                🗂️ Flashcards de ${escapeHtml(selectedApproach.name)}
+                🗂️ ${escapeHtml(t("libFlashcardsAreaBtn", { area: locArea(selectedApproach).name }))}
               </button>
               <button class="btn btn-primary" style="background:${selectedApproach.color}" data-practice-approach="${selectedApproach.id}">
-                ${ICONS.play} Ir para os níveis
+                ${ICONS.play} ${escapeHtml(t("libGoLevelsBtn"))}
               </button>
             </div>
           </div>
@@ -788,7 +788,7 @@
                 <div class="approach-founders" style="margin-top:4px">Referências: ${escapeHtml(selectedApproach.founders)}</div>
                 <div style="display:flex;align-items:center;gap:10px;margin-top:8px;max-width:340px">
                   <div class="mini-progress" style="flex:1"><div class="mini-progress-fill" style="width:${areaProg.pct}%;--accent:${selectedApproach.color}"></div></div>
-                  <span style="font-size:0.77rem;font-weight:700;color:var(--text-secondary)">${areaProg.done}/${areaProg.total} estudados (${areaProg.pct}%)</span>
+                  <span style="font-size:0.77rem;font-weight:700;color:var(--text-secondary)">${escapeHtml(t("libStudiedCount", { done: areaProg.done, total: areaProg.total }))} (${areaProg.pct}%)</span>
                 </div>
               </div>
             </div>
@@ -798,22 +798,22 @@
 
           <div class="read-mode-tabs" style="--accent:${selectedApproach.color}" role="tablist">
             <button class="read-mode-btn ${ui.libraryReadMode === "all" ? "active" : ""}" data-lib-read-mode="all">
-              ${ICONS.bookOpen} Ler Tudo (Guia da Área)
+              ${ICONS.bookOpen} ${escapeHtml(t("libTabAll"))}
             </button>
             <button class="read-mode-btn ${ui.libraryReadMode === "theories" ? "active" : ""}" data-lib-read-mode="theories">
-              ${ICONS.layers} ${isDev ? "Teorias por Autor" : "Teorias &amp; Vertentes"} (${theories.length})
+              ${ICONS.layers} ${escapeHtml(isDev ? t("libTabAuthors") : t("libTabTheories"))} (${theories.length})
             </button>
             ${
               stages.length > 0
                 ? `
               <button class="read-mode-btn ${ui.libraryReadMode === "stages" ? "active" : ""}" data-lib-read-mode="stages">
-                ${ICONS.sprout} Fases — Papalia (${stages.length})
+                ${ICONS.sprout} ${escapeHtml(t("libTabStages"))} (${stages.length})
               </button>
             `
                 : ""
             }
             <button class="read-mode-btn ${ui.libraryReadMode === "issues" ? "active" : ""}" data-lib-read-mode="issues">
-              ${ICONS.target} Questões Específicas (${issues.length})
+              ${ICONS.target} ${escapeHtml(t("libTabIssues"))} (${issues.length})
             </button>
           </div>
 
@@ -837,7 +837,7 @@
             <button class="area-card" style="--accent:${a.color}" data-open-library="${a.id}">
               <div class="area-card-head">
                 <div class="area-icon-lg">${ICONS[a.icon] || ICONS.brain}</div>
-                <span class="badge badge-neutral">${prog.done}/${prog.total} estudados</span>
+                <span class="badge badge-neutral">${escapeHtml(t("libStudiedCount", { done: prog.done, total: prog.total }))}</span>
               </div>
               <div>
                 <h3>${escapeHtml(locArea(a).name)}</h3>
@@ -853,8 +853,8 @@
                   <div class="mini-progress-fill" style="width:${prog.pct}%;--accent:${a.color}"></div>
                 </div>
                 <div class="area-card-foot">
-                  <span>${prog.pct}% concluído</span>
-                  <span class="open-cue">Estudar ${ICONS.arrowRight}</span>
+                  <span>${escapeHtml(t("libCompletedPct", { pct: prog.pct }))}</span>
+                  <span class="open-cue">${escapeHtml(t("libStudyBtn"))} ${ICONS.arrowRight}</span>
                 </div>
               </div>
             </button>
@@ -866,17 +866,17 @@
       <main class="container animate-in">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:14px;margin-bottom:14px">
           <div>
-            <h1 class="section-heading" style="margin:0 0 4px">Biblioteca &amp; Guia de Estudos</h1>
+            <h1 class="section-heading" style="margin:0 0 4px">${escapeHtml(t("libTitle"))}</h1>
             <p class="section-sub" style="margin:0">
-              Alterne entre <strong>Conteúdo Reduzido</strong> (revisão ágil) e <strong>Conteúdo Completo</strong> (estudo aprofundado) em todas as ${approaches.length} áreas e suas teorias.
+              ${escapeHtml(t("libSub", { n: approaches.length }))}
             </p>
           </div>
           <div class="depth-segmented" role="group" aria-label="Profundidade padrão da biblioteca">
             <button class="depth-btn ${!isFullHub ? "active" : ""}" data-lib-depth="reduzido">
-              ${ICONS.zap} Conteúdo Reduzido
+              ${ICONS.zap} ${escapeHtml(t("libDepthReduced"))}
             </button>
             <button class="depth-btn ${isFullHub ? "active" : ""}" data-lib-depth="completo">
-              ${ICONS.bookOpen} Conteúdo Completo
+              ${ICONS.bookOpen} ${escapeHtml(t("libDepthComplete"))}
             </button>
           </div>
         </div>
@@ -885,24 +885,24 @@
           <button class="shortcut-card" data-action="toggle-lib-intro">
             <div class="shortcut-icon">${ICONS.bookOpen}</div>
             <div>
-              <strong>Novo na Psicologia? Comece aqui</strong>
-              <span>${ui.libraryIntroOpen ? "Ocultar introdução" : "Entenda a metáfora das lentes em 1 minuto"}</span>
+              <strong>${escapeHtml(t("libShortcutIntroTitle"))}</strong>
+              <span>${escapeHtml(ui.libraryIntroOpen ? t("libShortcutIntroHide") : t("libShortcutIntroShow"))}</span>
             </div>
           </button>
 
           <button class="shortcut-card" data-lib-mode="comparator">
             <div class="shortcut-icon">${ICONS.columns}</div>
             <div>
-              <strong>Comparador: 1 Situação, 6 Olhares</strong>
-              <span>Veja como cada abordagem lê o mesmo caso</span>
+              <strong>${escapeHtml(t("libShortcutCompTitle"))}</strong>
+              <span>${escapeHtml(t("libShortcutCompSub"))}</span>
             </div>
           </button>
 
           <button class="shortcut-card" data-lib-mode="glossary">
             <div class="shortcut-icon">${ICONS.search}</div>
             <div>
-              <strong>Glossário Descomplicado</strong>
-              <span>${lib.glossary.length} termos explicados em linguagem simples</span>
+              <strong>${escapeHtml(t("libShortcutGlosTitle"))}</strong>
+              <span>${escapeHtml(t("libShortcutGlosSub", { n: lib.glossary.length }))}</span>
             </div>
           </button>
         </section>
@@ -936,7 +936,7 @@
           const groupAreas = approaches.filter((a) => a.group === g.id);
           if (!groupAreas.length) return "";
           return `
-            <div class="area-group-title">${ICONS[g.icon] || ICONS.layers} ${escapeHtml(g.title)} (${groupAreas.length})</div>
+            <div class="area-group-title">${ICONS[g.icon] || ICONS.layers} ${escapeHtml(t(g.id === "bases" ? "axis1Title" : g.id === "abordagem" ? "axis2Title" : g.id === "clinica_saude" ? "axis3Title" : "axis4Title"))} (${groupAreas.length})</div>
             <section class="area-grid">${renderLibAreaCards(groupAreas)}</section>
           `;
         }).join("")}

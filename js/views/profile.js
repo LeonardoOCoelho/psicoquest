@@ -3,22 +3,47 @@
   window.PsicoQuest.Views = window.PsicoQuest.Views || {};
 
   window.PsicoQuest.Views.renderAvatarPicker = function (ctx) {
-    const { Engine, ui, ICONS, escapeHtml } = ctx;
+    const { Engine, ui, ICONS, escapeHtml, renderAvatarContent, t, locName } = ctx;
     const st = ui.state;
+    const hasPhoto = Boolean(st.profile && st.profile.photo);
     return `
       <main class="container animate-in">
         <div class="back-bar">
-          <button class="btn btn-secondary" data-nav="profile">${ICONS.arrowLeft} Voltar ao Perfil</button>
+          <button class="btn btn-secondary" data-nav="profile">${ICONS.arrowLeft} ${escapeHtml(t("backToProfile"))}</button>
         </div>
 
         <section class="avatar-picker-hero">
-          <div class="avatar-circle" style="width:74px;height:74px;font-size:2.3rem">${escapeHtml(st.profile.avatar)}</div>
+          <div class="avatar-circle ${hasPhoto ? "has-photo" : ""}" style="width:78px;height:78px;font-size:2.3rem">
+            ${renderAvatarContent(st.profile, locName(st.profile.name))}
+          </div>
           <div>
-            <span class="badge badge-adaptive" style="margin-bottom:6px">Personalização do Perfil</span>
-            <h1 style="font-family:var(--font-serif);margin:0 0 4px;font-size:1.55rem">Escolha seu Ícone de Estudante</h1>
+            <span class="badge badge-adaptive" style="margin-bottom:6px">${escapeHtml(t("avatarPickerBadge"))}</span>
+            <h1 style="font-family:var(--font-serif);margin:0 0 4px;font-size:1.55rem">${escapeHtml(t("avatarPickerTitle"))}</h1>
             <p style="margin:0;color:var(--text-secondary);font-size:0.9rem">
-              Clique em qualquer símbolo abaixo para aplicá-lo imediatamente ao seu perfil.
+              ${escapeHtml(t("avatarPickerSub"))}
             </p>
+          </div>
+        </section>
+
+        <section class="avatar-gallery-card">
+          <div class="avatar-gallery-info">
+            <div class="avatar-gallery-icon">📷</div>
+            <div>
+              <h3>${escapeHtml(t("avatarGalleryTitle"))}</h3>
+              <p>${escapeHtml(t("avatarGalleryDesc"))}</p>
+            </div>
+          </div>
+          <div class="avatar-gallery-actions">
+            <button type="button" class="btn btn-primary" data-action="pick-profile-photo">
+              📷 ${escapeHtml(hasPhoto ? t("avatarChangePhotoBtn") : t("avatarPickPhotoBtn"))}
+            </button>
+            ${
+              hasPhoto
+                ? `<button type="button" class="btn btn-secondary" data-action="remove-profile-photo">
+                    ${ICONS.trash} ${escapeHtml(t("avatarRemovePhotoBtn"))}
+                  </button>`
+                : ""
+            }
           </div>
         </section>
 
@@ -30,7 +55,7 @@
               ${cat.icons
                 .map(
                   (av) => `
-                <button class="avatar-btn-lg ${st.profile.avatar === av ? "active" : ""}" data-set-avatar="${av}" aria-label="Escolher avatar ${av}" aria-pressed="${st.profile.avatar === av}">
+                <button class="avatar-btn-lg ${!hasPhoto && st.profile.avatar === av ? "active" : ""}" data-set-avatar="${av}" aria-label="Escolher avatar ${av}" aria-pressed="${!hasPhoto && st.profile.avatar === av}">
                   ${av}
                 </button>
               `
@@ -45,7 +70,7 @@
   };
 
   window.PsicoQuest.Views.renderProfile = function (ctx) {
-    const { PQ, Engine, Auth, ui, ICONS, escapeHtml, t, locArea, locAch, locName } = ctx;
+    const { PQ, Engine, Auth, ui, ICONS, escapeHtml, renderAvatarContent, t, locArea, locAch, locName } = ctx;
     const st = ui.state;
     const activeAccount = Auth ? Auth.getActiveAccount() : null;
     const syncInfo = Auth ? Auth.getSyncStatus() : { status: "idle", lastSyncedAt: null };
@@ -90,12 +115,22 @@
 
     const syncBadgeText =
       syncInfo.status === "syncing"
-        ? "🔄 Sincronizando..."
+        ? t("syncSyncing")
         : syncInfo.status === "offline"
-        ? "📴 Offline (salvo localmente)"
+        ? t("syncOffline")
         : syncInfo.status === "error"
-        ? "⚠️ Erro na sincronização"
-        : "☁️ Sincronizado na nuvem";
+        ? t("syncError")
+        : syncInfo.formattedTime
+        ? t("syncSyncedAt", { time: syncInfo.formattedTime })
+        : t("syncSynced");
+
+    const axisMeta = {
+      bases: { title: t("axis1Title"), short: t("axis1Short"), color: "#2563EB", icon: ICONS.cpu },
+      abordagem: { title: t("axis2Title"), short: t("axis2Short"), color: "#7C3AED", icon: ICONS.layers },
+      clinica_saude: { title: t("axis3Title"), short: t("axis3Short"), color: "#0D9488", icon: ICONS.stethoscope },
+      contextos: { title: t("axis4Title"), short: t("axis4Short"), color: "#D97706", icon: ICONS.briefcase }
+    };
+    const axisSummaries = Engine.getAxisMasterySummary ? Engine.getAxisMasterySummary(st) : [];
 
     const accountCardHtml = activeAccount
       ? `
@@ -160,8 +195,8 @@
         ${accountCardHtml}
 
         <section class="profile-hero">
-          <button class="avatar-trigger-btn" data-nav="avatar-picker" title="Clique para trocar seu ícone de perfil" aria-label="Trocar ícone de perfil">
-            ${escapeHtml(st.profile.avatar)}
+          <button class="avatar-trigger-btn ${st.profile.photo ? "has-photo" : ""}" data-nav="avatar-picker" title="${escapeHtml(t("avatarPickerTitle"))}" aria-label="${escapeHtml(t("avatarPickerTitle"))}">
+            ${renderAvatarContent(st.profile, locName(st.profile.name))}
             <span class="avatar-edit-pill">${ICONS.edit}</span>
           </button>
 
@@ -179,6 +214,7 @@
             <div class="name-input-row">
               <input id="profile-name-input" class="name-input" type="text" maxlength="32" value="${escapeHtml(locName(st.profile.name))}" placeholder="${escapeHtml(t("authNameLabel"))}" />
               <button class="btn btn-secondary" style="padding:8px 14px;font-size:0.84rem" data-action="save-name">${escapeHtml(t("profileSaveName"))}</button>
+              <button class="btn btn-secondary" style="padding:8px 12px;font-size:0.82rem" data-action="pick-profile-photo">📷 ${escapeHtml(t("profileGalleryPhoto"))}</button>
               <button class="btn btn-ghost" style="padding:8px 12px;font-size:0.82rem" data-nav="avatar-picker">${escapeHtml(t("profileChangeIcon"))}</button>
               <button class="btn btn-secondary" style="padding:8px 13px;font-size:0.82rem" data-nav="settings">${ICONS.settings} ${escapeHtml(t("profileOpenSettings"))}</button>
             </div>
@@ -210,7 +246,7 @@
           <div class="profile-card">
             <span class="profile-label">${escapeHtml(t("profileCompletedLevels"))}</span>
             <div class="profile-big">${completedLevels}/${totalLevels}</div>
-            <span class="profile-label">${escapeHtml(t("profileCasesStat", { done: Object.keys(st.cases || {}).length, total: (PQ.CLINICAL_CASES || []).length }))}</span>
+            <span class="profile-label">${escapeHtml(t("profileCasesStat", { done: Object.keys(st.cases || {}).length, total: (PQ.CLINICAL_CASES && PQ.CLINICAL_CASES.length) || 55 }))}</span>
           </div>
           <div class="profile-card">
             <span class="profile-label">${escapeHtml(t("profileStars"))}</span>
@@ -256,6 +292,35 @@
           }).join("")}
         </div>
 
+        <h2 class="section-heading" style="font-size:1.28rem">${escapeHtml(t("axisMapHeading"))}</h2>
+        <p class="section-sub" style="margin-top:-6px">${escapeHtml(t("axisMapSub"))}</p>
+        <section class="axis-mastery-grid">
+          ${axisSummaries
+            .map((ax) => {
+              const meta = axisMeta[ax.id] || { title: ax.id, short: ax.id, color: "#3B63D4", icon: ICONS.layers };
+              return `
+                <article class="axis-mastery-card" style="--accent:${meta.color}">
+                  <div class="axis-mastery-top">
+                    <span class="axis-mastery-icon">${meta.icon}</span>
+                    <div style="flex:1;min-width:0">
+                      <h3>${escapeHtml(meta.short)}</h3>
+                      <span class="axis-mastery-full">${escapeHtml(meta.title)}</span>
+                    </div>
+                    <strong class="axis-mastery-pct">${ax.pct}%</strong>
+                  </div>
+                  <div class="mini-progress" style="height:8px">
+                    <div class="mini-progress-fill" style="width:${ax.pct}%;--accent:${meta.color}"></div>
+                  </div>
+                  <div class="axis-mastery-meta">
+                    <span>${escapeHtml(t("axisMapStat", { done: ax.completedLevels, total: ax.totalLevels, stars: ax.stars, maxStars: ax.maxStars }))}</span>
+                    <span>📖 ${escapeHtml(t("axisMapLibrary", { done: ax.studiedTopics, total: ax.totalTopics }))}</span>
+                  </div>
+                </article>
+              `;
+            })
+            .join("")}
+        </section>
+
         <h2 class="section-heading" style="font-size:1.28rem">${escapeHtml(t("profileProgressByArea", { n: (PQ.APPROACHES || []).length }))}</h2>
         <div class="approach-progress-list">
           ${approachSummaries
@@ -293,7 +358,7 @@
   };
 
   window.PsicoQuest.Views.renderSearchModal = function (ctx) {
-    const { Engine, ui, ICONS, escapeHtml } = ctx;
+    const { Engine, ui, ICONS, escapeHtml, t, locArea, locLevel } = ctx;
     const root = document.getElementById("search-modal-root");
     if (!root) return;
     if (!ui.searchOpen) {
@@ -308,14 +373,14 @@
 
     root.innerHTML = `
       <div class="search-overlay" data-action="close-search-bg">
-        <div class="search-modal" role="dialog" aria-modal="true" aria-label="Busca Global">
+        <div class="search-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("searchModalTitle"))}">
           <div class="search-modal-head">
             ${ICONS.search}
             <input
               id="global-search-input"
               class="search-modal-input"
               type="search"
-              placeholder="Buscar níveis, autores, transtornos, biblioteca, casos ou anotações..."
+              placeholder="${escapeHtml(t("searchPlaceholder"))}"
               value="${escapeHtml(q)}"
             />
             <button class="btn btn-ghost" style="padding:5px 10px;font-size:0.78rem" data-action="close-search">Esc</button>
@@ -323,28 +388,29 @@
           <div class="search-modal-body">
             ${
               q.trim().length < 2
-                ? `<p style="margin:6px 0;color:var(--text-secondary);font-size:0.88rem">
-                    Digite pelo menos 2 letras. Experimente buscar: <strong>Vygotsky</strong>, <strong>TOC</strong>, <strong>SATEPSI</strong>, <strong>Burnout</strong>, <strong>Lacan</strong> ou <strong>SUS</strong>.
-                  </p>`
+                ? `<p style="margin:6px 0;color:var(--text-secondary);font-size:0.88rem">${escapeHtml(t("searchModalHint"))}</p>`
                 : totalHits === 0
-                ? `<p style="margin:6px 0;color:var(--text-muted);font-size:0.9rem">Nenhum resultado encontrado para "${escapeHtml(q)}".</p>`
+                ? `<p style="margin:6px 0;color:var(--text-muted);font-size:0.9rem">${escapeHtml(t("searchModalEmpty", { q }))}</p>`
                 : `
                 ${
                   results.levels.length
                     ? `<div>
-                        <p class="search-group-title">🎮 Níveis para Jogar (${results.levels.length})</p>
+                        <p class="search-group-title">${escapeHtml(t("searchGroupLevels", { n: results.levels.length }))}</p>
                         ${results.levels
-                          .map(
-                            (l) => `
+                          .map((l) => {
+                            const app = Engine.getApproachById(l.areaId);
+                            const aName = app ? locArea(app).name : l.areaName;
+                            const lTitle = locLevel({ id: l.levelId, title: l.title });
+                            return `
                           <button class="search-result-item" data-search-level="${l.levelId}">
                             <div>
-                              <strong>${escapeHtml(l.title)}</strong>
-                              <span>${escapeHtml(l.areaName)} • ${escapeHtml(l.subtitle)}</span>
+                              <strong>${escapeHtml(lTitle)}</strong>
+                              <span>${escapeHtml(aName)} • ${escapeHtml(l.subtitle)}</span>
                             </div>
-                            <span class="badge" style="background:${l.color}1f;color:${l.color}">Jogar →</span>
+                            <span class="badge" style="background:${l.color}1f;color:${l.color}">${escapeHtml(t("searchPlayTag"))}</span>
                           </button>
-                        `
-                          )
+                        `;
+                          })
                           .join("")}
                       </div>`
                     : ""
@@ -352,19 +418,21 @@
                 ${
                   results.library.length
                     ? `<div>
-                        <p class="search-group-title">📖 Biblioteca (${results.library.length})</p>
+                        <p class="search-group-title">${escapeHtml(t("searchGroupLibrary", { n: results.library.length }))}</p>
                         ${results.library
-                          .map(
-                            (it) => `
+                          .map((it) => {
+                            const app = Engine.getApproachById(it.areaId);
+                            const title = it.type === "area" && app ? locArea(app).fullName : it.levelId ? locLevel({ id: it.levelId, title: it.title }) : it.title;
+                            return `
                           <button class="search-result-item" data-search-lib-area="${it.areaId}" data-search-lib-topic="${it.levelId || ""}" data-search-lib-mode="${it.readMode || "all"}">
                             <div>
-                              <strong>${escapeHtml(it.title)}</strong>
+                              <strong>${escapeHtml(title)}</strong>
                               <span>${escapeHtml(it.subtitle)}</span>
                             </div>
                             <span class="badge badge-neutral">${escapeHtml(it.tag)}</span>
                           </button>
-                        `
-                          )
+                        `;
+                          })
                           .join("")}
                       </div>`
                     : ""
@@ -372,19 +440,20 @@
                 ${
                   results.cases.length
                     ? `<div>
-                        <p class="search-group-title">🩺 Casos Clínicos (${results.cases.length})</p>
+                        <p class="search-group-title">${escapeHtml(t("searchGroupCases", { n: results.cases.length }))}</p>
                         ${results.cases
-                          .map(
-                            (c) => `
+                          .map((c) => {
+                            const app = Engine.getApproachById(c.approachId);
+                            return `
                           <button class="search-result-item" data-search-case="${c.id}">
                             <div>
                               <strong>${c.patientEmoji} ${escapeHtml(c.title)}</strong>
-                              <span>${escapeHtml(c.approachName)} • ${escapeHtml(c.patientName)}</span>
+                              <span>${escapeHtml(app ? locArea(app).name : c.approachName)} • ${escapeHtml(c.patientName)}</span>
                             </div>
-                            <span class="badge badge-neutral">Simular →</span>
+                            <span class="badge badge-neutral">${escapeHtml(t("searchSimulateTag"))}</span>
                           </button>
-                        `
-                          )
+                        `;
+                          })
                           .join("")}
                       </div>`
                     : ""
@@ -392,7 +461,7 @@
                 ${
                   results.glossary.length
                     ? `<div>
-                        <p class="search-group-title">🔎 Glossário (${results.glossary.length})</p>
+                        <p class="search-group-title">${escapeHtml(t("searchGroupGlossary", { n: results.glossary.length }))}</p>
                         ${results.glossary
                           .map(
                             (g) => `
@@ -412,7 +481,7 @@
                 ${
                   results.notes.length
                     ? `<div>
-                        <p class="search-group-title">📝 Suas Anotações (${results.notes.length})</p>
+                        <p class="search-group-title">${escapeHtml(t("searchGroupNotes", { n: results.notes.length }))}</p>
                         ${results.notes
                           .map(
                             (n) => `
@@ -421,7 +490,7 @@
                               <strong>${escapeHtml(n.title)}</strong>
                               <span>${escapeHtml(n.body.slice(0, 90))}</span>
                             </div>
-                            <span class="badge badge-neutral">Caderno →</span>
+                            <span class="badge badge-neutral">${escapeHtml(t("searchNotebookTag"))}</span>
                           </button>
                         `
                           )
@@ -480,7 +549,7 @@
   };
 
   window.PsicoQuest.Views.renderAuthModal = function (ctx) {
-    const { Auth, ui, ICONS, escapeHtml, t } = ctx;
+    const { PQ, Auth, ui, ICONS, escapeHtml, t, locArea } = ctx;
     let root = document.getElementById("auth-modal-root");
     if (!root) {
       root = document.createElement("div");
@@ -496,6 +565,13 @@
     const activeAcc = Auth ? Auth.getActiveAccount() : null;
     const prefillEmail = ui.authPrefillEmail || "";
     const busy = Boolean(ui.authBusy);
+    const curSettings = (ui.state && ui.state.settings) || {};
+    const prefillFocus = ui.authPrefillFocus || curSettings.studyFocus || "continuo";
+    const prefillFocusApproach =
+      ui.authPrefillFocusApproach !== undefined ? ui.authPrefillFocusApproach : curSettings.studyFocusApproach || "";
+    const approaches = PQ.APPROACHES || [];
+    const clinicalApproaches = approaches.filter((a) => a.group === "abordagem");
+    const otherAreas = approaches.filter((a) => a.group !== "abordagem");
 
     root.innerHTML = `
       <div class="search-overlay confirm-overlay" data-action="close-auth-bg">
@@ -546,6 +622,43 @@
                     <label for="auth-pass-input">${escapeHtml(t("authPassMinLabel"))}</label>
                     <input id="auth-pass-input" class="note-input" type="password" minlength="6" placeholder="••••••" required />
                   </div>
+                  <div class="auth-focus-box">
+                    <strong class="auth-focus-title">${escapeHtml(t("authStudyFocusHeading"))}</strong>
+                    <p class="auth-focus-hint">${escapeHtml(t("authStudyFocusHint"))}</p>
+                    <div class="auth-focus-grid">
+                      <div class="auth-field">
+                        <label for="auth-study-focus">${escapeHtml(t("studyFocusLabel"))}</label>
+                        <select id="auth-study-focus" class="note-select">
+                          <option value="continuo" ${prefillFocus === "continuo" ? "selected" : ""}>${escapeHtml(t("studyFocusContinuo"))}</option>
+                          <option value="faculdade" ${prefillFocus === "faculdade" ? "selected" : ""}>${escapeHtml(t("studyFocusFaculdade"))}</option>
+                          <option value="concurso" ${prefillFocus === "concurso" ? "selected" : ""}>${escapeHtml(t("studyFocusConcurso"))}</option>
+                          <option value="clinica" ${prefillFocus === "clinica" ? "selected" : ""}>${escapeHtml(t("studyFocusClinica"))}</option>
+                        </select>
+                      </div>
+                      <div class="auth-field">
+                        <label for="auth-study-focus-approach">${escapeHtml(t("studyFocusApproachLabel"))}</label>
+                        <select id="auth-study-focus-approach" class="note-select">
+                          <option value="" ${!prefillFocusApproach ? "selected" : ""}>${escapeHtml(t("studyFocusApproachNone"))}</option>
+                          <optgroup label="${escapeHtml(t("studyFocusGroupApproaches"))}">
+                            ${clinicalApproaches
+                              .map(
+                                (a) =>
+                                  `<option value="${a.id}" ${prefillFocusApproach === a.id ? "selected" : ""}>${escapeHtml(locArea(a).name)}</option>`
+                              )
+                              .join("")}
+                          </optgroup>
+                          <optgroup label="${escapeHtml(t("studyFocusGroupOther"))}">
+                            ${otherAreas
+                              .map(
+                                (a) =>
+                                  `<option value="${a.id}" ${prefillFocusApproach === a.id ? "selected" : ""}>${escapeHtml(locArea(a).name)}</option>`
+                              )
+                              .join("")}
+                          </optgroup>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
                   ${
                     !activeAcc
                       ? `
@@ -568,6 +681,55 @@
           <p style="margin:14px 0 0;font-size:0.77rem;color:var(--text-muted);line-height:1.45">
             ${escapeHtml(t("authFooterNote"))}
           </p>
+        </div>
+      </div>
+    `;
+  };
+
+  window.PsicoQuest.Views.renderSyncConflictModal = function (ctx) {
+    const { ui, escapeHtml, t } = ctx;
+    let root = document.getElementById("sync-conflict-modal-root");
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "sync-conflict-modal-root";
+      document.body.appendChild(root);
+    }
+    const conf = ui.syncConflict;
+    if (!conf) {
+      root.innerHTML = "";
+      return;
+    }
+
+    const c = conf.cloudState || {};
+    const l = conf.guestState || {};
+
+    root.innerHTML = `
+      <div class="search-overlay confirm-overlay">
+        <div class="confirm-modal" style="max-width:520px" role="alertdialog" aria-modal="true" aria-label="${escapeHtml(t("syncConflictTitle"))}">
+          <h3 style="margin:0 0 8px">☁️ ${escapeHtml(t("syncConflictTitle"))}</h3>
+          <p style="margin:0 0 14px;color:var(--text-secondary);font-size:0.9rem">${escapeHtml(t("syncConflictDesc"))}</p>
+
+          <div class="sync-conflict-grid">
+            <div class="sync-conflict-box">
+              <strong>☁️ ${escapeHtml(t("syncConflictCloudLabel"))}</strong>
+              <span>⚡ ${c.xp || 0} XP</span>
+              <span>📝 ${(c.notes || []).length} nota(s) • ✅ ${c.totalAnswered || 0} Q</span>
+            </div>
+            <div class="sync-conflict-box">
+              <strong>💻 ${escapeHtml(t("syncConflictLocalLabel"))}</strong>
+              <span>⚡ ${l.xp || 0} XP</span>
+              <span>📝 ${(l.notes || []).length} nota(s) • ✅ ${l.totalAnswered || 0} Q</span>
+            </div>
+          </div>
+
+          <div class="confirm-modal-actions" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:16px">
+            <button type="button" class="btn btn-primary" style="justify-content:center" data-action="sync-conflict-merge">
+              🔀 ${escapeHtml(t("syncConflictMergeBtn"))}
+            </button>
+            <button type="button" class="btn btn-secondary" style="justify-content:center" data-action="sync-conflict-cloud">
+              ☁️ ${escapeHtml(t("syncConflictCloudBtn"))}
+            </button>
+          </div>
         </div>
       </div>
     `;

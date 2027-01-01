@@ -27,8 +27,32 @@
     syncListener = fn;
   }
 
+  function formatSyncTime(isoStr) {
+    if (!isoStr) return "";
+    try {
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return "";
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `${hh}:${mm}`;
+    } catch (e) {
+      return "";
+    }
+  }
+
   function getSyncStatus() {
-    return { status: syncStatus, lastSyncedAt };
+    return { status: syncStatus, lastSyncedAt, formattedTime: formatSyncTime(lastSyncedAt) };
+  }
+
+  function readGuestSnapshot() {
+    try {
+      const raw = localStorage.getItem(GUEST_STATE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return window.PsicoQuest.Engine ? window.PsicoQuest.Engine.mergeParsedState(parsed) : parsed;
+    } catch (e) {
+      return null;
+    }
   }
 
   function loadSession() {
@@ -306,10 +330,12 @@
     return { signedIn: true, account: session.user, state: pull.state || null };
   }
 
-  async function register({ name, email, password, importCurrentProgress }) {
+  async function register({ name, email, password, importCurrentProgress, studyFocus, studyFocusApproach }) {
     const cleanName = String(name || "").trim().slice(0, 32);
     const cleanEmail = String(email || "").trim().toLowerCase();
     const cleanPass = String(password || "");
+    const cleanFocus = ["continuo", "faculdade", "concurso", "clinica"].includes(studyFocus) ? studyFocus : "continuo";
+    const cleanFocusApproach = typeof studyFocusApproach === "string" ? studyFocusApproach.trim() : "";
 
     if (cleanName.length < 2) {
       return { ok: false, error: "Informe um nome com pelo menos 2 caracteres." };
@@ -339,7 +365,11 @@
         body: {
           email: cleanEmail,
           password: cleanPass,
-          data: { display_name: cleanName }
+          data: {
+            display_name: cleanName,
+            study_focus: cleanFocus,
+            study_focus_approach: cleanFocusApproach
+          }
         }
       });
 
@@ -355,6 +385,10 @@
         saveSession(session);
         const initialState = guestSnapshot || (window.PsicoQuest.Engine ? window.PsicoQuest.Engine.createFreshState() : {});
         if (initialState.profile) initialState.profile.name = cleanName;
+        initialState.settings = Object.assign({}, initialState.settings || {}, {
+          studyFocus: cleanFocus,
+          studyFocusApproach: cleanFocusApproach
+        });
         try {
           localStorage.setItem(USER_STATE_PREFIX + session.user.id, JSON.stringify(initialState));
         } catch (e) {
@@ -383,6 +417,9 @@
       return { ok: false, error: "Preencha seu e-mail e senha." };
     }
 
+    const wasGuest = !isSignedIn();
+    const guestState = wasGuest ? readGuestSnapshot() : null;
+
     try {
       const res = await authFetch("/auth/v1/token?grant_type=password", {
         method: "POST",
@@ -396,11 +433,48 @@
 
       const session = buildSessionObject(res.data);
       saveSession(session);
-      await pullCloudState();
+      const pull = await pullCloudState();
+      const Engine = window.PsicoQuest.Engine;
+      if (
+        wasGuest &&
+        pull &&
+        pull.ok &&
+        pull.found &&
+        pull.state &&
+        guestState &&
+        Engine &&
+        Engine.hasMeaningfulProgress(guestState) &&
+        Engine.hasMeaningfulProgress(pull.state)
+      ) {
+        return {
+          ok: true,
+          account: session.user,
+          conflict: { cloudState: pull.state, guestState }
+        };
+      }
       return { ok: true, account: session.user };
     } catch (e) {
       return { ok: false, error: "Sem conexão com o servidor Supabase. Verifique sua internet." };
     }
+  }
+
+  async function resolveSyncConflict(mode, cloudState, guestState) {
+    const session = loadSession();
+    const Engine = window.PsicoQuest.Engine;
+    if (!session || !Engine) return { ok: false };
+    const finalState =
+      mode === "merge"
+        ? Engine.mergeCloudAndLocalStates(cloudState, guestState)
+        : Engine.mergeParsedState(cloudState);
+    try {
+      localStorage.setItem(USER_STATE_PREFIX + session.user.id, JSON.stringify(finalState));
+    } catch (e) {
+      // ignore
+    }
+    if (mode === "merge") {
+      await pushCloudState(finalState);
+    }
+    return { ok: true, state: finalState };
   }
 
   async function logout() {
@@ -505,10 +579,12 @@
     getActiveAccount,
     getStateStorageKey,
     getSyncStatus,
+    formatSyncTime,
     setSyncListener,
     pullCloudState,
     pushCloudState,
     scheduleCloudSync,
+    resolveSyncConflict,
     register,
     login,
     logout,

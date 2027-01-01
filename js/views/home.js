@@ -5,6 +5,10 @@
   window.PsicoQuest.Views.renderTopbar = function (ctx) {
     const { ui, ICONS, escapeHtml, t } = ctx;
     const activeAccount = ctx.Auth && ctx.Auth.getActiveAccount();
+    const userPhoto = ui.state && ui.state.profile && typeof ui.state.profile.photo === "string" && ui.state.profile.photo.startsWith("data:image/") ? ui.state.profile.photo : null;
+    const miniAvatarHtml = userPhoto
+      ? `<img class="topbar-avatar-mini" src="${userPhoto}" alt="" />`
+      : ICONS.user;
     return `
       <header class="topbar">
         <div class="topbar-inner">
@@ -27,10 +31,10 @@
             ${
               activeAccount
                 ? `<button class="stat-pill account-pill" data-nav="profile" title="${escapeHtml(activeAccount.email)}">
-                    ${ICONS.user} <span>${escapeHtml(activeAccount.displayName)}</span>
+                    ${miniAvatarHtml} <span>${escapeHtml(activeAccount.displayName)}</span>
                   </button>`
                 : `<button class="stat-pill account-pill-guest" data-action="open-auth">
-                    ${ICONS.user} <span>${escapeHtml(t("signIn"))}</span>
+                    ${miniAvatarHtml} <span>${escapeHtml(t("signIn"))}</span>
                   </button>`
             }
             <button class="icon-btn ${ui.view === "settings" ? "is-active" : ""}" data-nav="settings" title="${escapeHtml(t("settingsTitle"))}" aria-label="${escapeHtml(t("settingsTitle"))}">
@@ -95,7 +99,7 @@
   };
 
   window.PsicoQuest.Views.renderHome = function (ctx) {
-    const { PQ, Engine, ui, ICONS, escapeHtml, formatTodayPt, t, locArea, locLevel, locName, locMission } = ctx;
+    const { PQ, Engine, ui, ICONS, escapeHtml, renderAvatarContent, formatTodayPt, t, locArea, locLevel, locName, locMission } = ctx;
     const st = ui.state;
     const pLvl = Engine.getPlayerLevel(st.xp || 0);
     const daily = Engine.getDailyStatus(st);
@@ -104,7 +108,7 @@
     const dueFlashcards = Engine.getDueFlashcardsCount(st);
     const totalPendingReview = srs.dueCount + dueFlashcards;
     const totalQuestions = Engine.getTotalQuestionCount();
-    const casesCount = (PQ.CLINICAL_CASES && PQ.CLINICAL_CASES.length) || 15;
+    const casesCount = (PQ.CLINICAL_CASES && PQ.CLINICAL_CASES.length) || 55;
     const casesDone = Object.keys(st.cases || {}).length;
     const achUnlocked = (st.achievements || []).length;
     const achTotal = Engine.ACHIEVEMENTS.length;
@@ -119,7 +123,7 @@
         <!-- Welcome + Daily Goal -->
         <section class="home-welcome">
           <div class="welcome-user">
-            <div class="avatar-circle">${escapeHtml(st.profile.avatar)}</div>
+            <div class="avatar-circle ${st.profile.photo ? "has-photo" : ""}">${renderAvatarContent(st.profile, locName(st.profile.name))}</div>
             <div>
               <span class="badge ${dailyGoalPct >= 100 ? "badge-facil" : "badge-adaptive"}" style="margin-bottom:6px">
                 🎯 ${escapeHtml(t("dailyGoalLabel"))}: ${dailyGoalPct >= 100 ? escapeHtml(t("dailyGoalReached")) : escapeHtml(t("dailyGoalProgress", { done: todayAnswered, goal: dailyGoal }))}
@@ -215,6 +219,9 @@
               <span class="badge ${dailyMissions.allCompleted ? "badge-facil" : "badge-neutral"}">
                 ${escapeHtml(dailyMissions.allCompleted ? t("dailyMissionsBonusDone", { xp: dailyMissions.allBonusXp }) : t("dailyMissionsBonusHint", { xp: dailyMissions.allBonusXp }))}
               </span>
+              <button type="button" class="btn btn-ghost" style="padding:4px 10px;font-size:0.78rem" data-action="open-missions-modal">
+                ℹ️ ${escapeHtml(t("dailyMissionsCatalogBtn", { n: Engine.DAILY_MISSIONS_CATALOG.length }))}
+              </button>
             </div>
           </div>
 
@@ -345,6 +352,79 @@
           </button>
         </section>
       </main>
+    `;
+  };
+
+  window.PsicoQuest.Views.renderMissionsModal = function (ctx) {
+    const { Engine, ui, ICONS, escapeHtml, t, locMission } = ctx;
+    let root = document.getElementById("missions-modal-root");
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "missions-modal-root";
+      document.body.appendChild(root);
+    }
+    if (!ui.missionsModalOpen) {
+      root.innerHTML = "";
+      return;
+    }
+
+    const catalog = Engine.DAILY_MISSIONS_CATALOG || [];
+    const todayInfo = Engine.getTodayMissions(ui.state);
+    const activeIds = new Set(todayInfo.missions.map((m) => m.id));
+    const tiers = [
+      { id: "facil", label: t("diffEasy"), xp: 50, cls: "badge-facil" },
+      { id: "medio", label: t("dailyMissionsDiffMed"), xp: 100, cls: "badge-medio" },
+      { id: "dificil", label: t("diffHard"), xp: 180, cls: "badge-dificil" }
+    ];
+
+    root.innerHTML = `
+      <div class="search-overlay confirm-overlay" data-action="close-missions-bg">
+        <div class="missions-catalog-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(t("missionsModalTitle", { n: catalog.length }))}">
+          <div class="auth-modal-head">
+            <div>
+              <h2 style="margin:0;font-family:var(--font-serif);font-size:1.3rem">🎯 ${escapeHtml(t("missionsModalTitle", { n: catalog.length }))}</h2>
+              <p style="margin:4px 0 0;font-size:0.83rem;color:var(--text-secondary)">${escapeHtml(t("missionsModalSub"))}</p>
+            </div>
+            <button type="button" class="btn btn-ghost" style="padding:5px 10px" data-action="close-missions-modal" aria-label="Close">${ICONS.x}</button>
+          </div>
+
+          <div class="missions-catalog-body">
+            ${tiers
+              .map((tier) => {
+                const items = catalog.filter((m) => m.difficulty === tier.id);
+                return `
+                  <div class="missions-tier-block">
+                    <div class="missions-tier-head">
+                      <span class="badge ${tier.cls}">${escapeHtml(tier.label)} • ⚡ +${tier.xp} XP</span>
+                      <span style="font-size:0.78rem;color:var(--text-muted)">${escapeHtml(t("missionsModalPoolCount", { n: items.length }))}</span>
+                    </div>
+                    <div class="missions-catalog-grid">
+                      ${items
+                        .map((m) => {
+                          const loc = locMission(m);
+                          const isActive = activeIds.has(m.id);
+                          return `
+                            <div class="mission-cat-item ${isActive ? "is-today" : ""}">
+                              <div class="mission-cat-icon">${m.icon}</div>
+                              <div>
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                  <strong>${escapeHtml(loc.title)}</strong>
+                                  ${isActive ? `<span class="badge badge-facil" style="font-size:0.68rem;padding:2px 6px">${escapeHtml(t("missionsModalTodayTag"))}</span>` : ""}
+                                </div>
+                                <p>${escapeHtml(loc.desc)}</p>
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join("")}
+                    </div>
+                  </div>
+                `;
+              })
+              .join("")}
+          </div>
+        </div>
+      </div>
     `;
   };
 })();

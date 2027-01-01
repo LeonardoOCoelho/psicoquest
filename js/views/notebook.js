@@ -248,6 +248,13 @@
               value="${escapeHtml(ui.noteSearchQuery || "")}"
             />
           </div>
+          ${
+            visibleNotes.length > 0
+              ? `<button type="button" class="btn btn-secondary" style="padding:8px 13px;font-size:0.82rem;white-space:nowrap" data-action="print-study-report">
+                  🖨️ ${escapeHtml(t("printNotesBtn"))}
+                </button>`
+              : ""
+          }
           <div class="chip-group" role="group">
             <button class="filter-chip ${ui.noteAreaFilter === "all" ? "active" : ""}" data-note-filter="all" aria-pressed="${ui.noteAreaFilter === "all"}">${escapeHtml(t("nbAll"))} (${notesCount})</button>
             <button class="filter-chip ${ui.noteAreaFilter === "geral" ? "active" : ""}" data-note-filter="geral" aria-pressed="${ui.noteAreaFilter === "geral"}">${escapeHtml(t("nbGeneral"))}</button>

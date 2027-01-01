@@ -734,6 +734,18 @@
     "hard-variety-5": {
       en: { title: "Full Study Day", desc: "Practice across 5 different study formats in the same day." },
       es: { title: "Día Completo", desc: "Practica en 5 formatos diferentes de estudio en el mismo día." }
+    },
+    "easy-srs-session": {
+      en: { title: "Smart Review", desc: "Complete 1 session in the Error Notebook (SRS) today." },
+      es: { title: "Repaso Inteligente", desc: "Completa 1 sesión en el Cuaderno de Errores (SRS) hoy." }
+    },
+    "med-srs-correct-5": {
+      en: { title: "Course Correction", desc: "Answer 5 questions correctly in Error Review (SRS) sessions today." },
+      es: { title: "Corrigiendo el Rumbo", desc: "Acierta 5 preguntas en sesiones de Repaso de Errores (SRS) hoy." }
+    },
+    "hard-srs-master": {
+      en: { title: "Mistake Conquered", desc: "Master and auto-clear 1 question from the Error Notebook (SRS) today." },
+      es: { title: "Error Superado", desc: "Domina y limpia automáticamente 1 pregunta del Cuaderno de Errores (SRS) hoy." }
     }
   };
 
