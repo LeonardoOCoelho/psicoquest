@@ -1922,9 +1922,22 @@
   /* ========================================================================
      Modo Relâmpago (60 segundos) — Escolha qualquer área ou Todas!
      ======================================================================== */
-  function buildLightningPool(areaId) {
+  function pickLightningTargetAreas(count) {
     const apps = window.PsicoQuest.APPROACHES || [];
-    const targetApps = !areaId || areaId === "all" ? apps : apps.filter((a) => a.id === areaId);
+    const n = Math.min(count || 6, apps.length);
+    return shuffle(apps)
+      .slice(0, n)
+      .map((a) => a.id);
+  }
+
+  function buildLightningPool(areaId, targetAreaIds) {
+    const apps = window.PsicoQuest.APPROACHES || [];
+    const targetApps =
+      !areaId || areaId === "all"
+        ? Array.isArray(targetAreaIds) && targetAreaIds.length > 0
+          ? apps.filter((a) => targetAreaIds.includes(a.id))
+          : apps
+        : apps.filter((a) => a.id === areaId);
     const items = [];
 
     for (const app of targetApps) {
@@ -3061,6 +3074,7 @@
     toggleStudiedTopic,
     isTopicStudied,
     getAreaStudyProgress,
+    pickLightningTargetAreas,
     buildLightningPool,
     recordLightningResult,
     getAllFlashcards,

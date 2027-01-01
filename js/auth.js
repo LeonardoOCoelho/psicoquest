@@ -290,12 +290,16 @@
   }
 
   async function handleAuthRedirectFromHash() {
-    if (!window.location.hash || !window.location.hash.includes("access_token=")) return false;
+    if (!window.location.hash || !window.location.hash.includes("access_token=")) {
+      return { handled: false, isRecovery: false };
+    }
     const params = new URLSearchParams(window.location.hash.slice(1));
     const accessToken = params.get("access_token");
     const refreshToken = params.get("refresh_token") || "";
     const expiresIn = Number(params.get("expires_in") || 3600);
-    if (!accessToken) return false;
+    const linkType = (params.get("type") || "").toLowerCase();
+    const isRecovery = linkType === "recovery";
+    if (!accessToken) return { handled: false, isRecovery: false };
     try {
       const res = await authFetch("/auth/v1/user", {
         method: "GET",
@@ -313,21 +317,26 @@
           if (window.history && window.history.replaceState) {
             window.history.replaceState(null, "", window.location.pathname + window.location.search);
           }
-          return true;
+          return { handled: true, isRecovery };
         }
       }
     } catch (e) {
       // ignore
     }
-    return false;
+    return { handled: false, isRecovery: false };
   }
 
   async function init() {
-    await handleAuthRedirectFromHash();
+    const redirectInfo = await handleAuthRedirectFromHash();
     const session = await ensureValidSession();
-    if (!session) return { signedIn: false };
+    if (!session) return { signedIn: false, isRecovery: false };
     const pull = await pullCloudState();
-    return { signedIn: true, account: session.user, state: pull.state || null };
+    return {
+      signedIn: true,
+      account: session.user,
+      state: pull.state || null,
+      isRecovery: Boolean(redirectInfo && redirectInfo.isRecovery)
+    };
   }
 
   async function register({ name, email, password, importCurrentProgress, studyFocus, studyFocusApproach }) {

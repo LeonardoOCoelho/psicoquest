@@ -747,14 +747,21 @@
     clearLightningTimer();
     const targetArea = areaId || ui.lightningAreaId || "all";
     ui.lightningAreaId = targetArea;
-    const loadP = targetArea === "all" ? Loader.loadAllQuestions() : Loader.loadAreaQuestions(targetArea);
+    const sampledIds =
+      targetArea === "all" && Engine.pickLightningTargetAreas ? Engine.pickLightningTargetAreas(6) : null;
+    const loadP =
+      targetArea === "all"
+        ? sampledIds && sampledIds.length
+          ? Loader.loadAreasQuestions(sampledIds)
+          : Loader.loadAllQuestions()
+        : Loader.loadAreaQuestions(targetArea);
     withLoading(loadP, "Preparando Modo Relâmpago (60s)...").then(() => {
-      const pool = Engine.buildLightningPool(targetArea);
+      const pool = Engine.buildLightningPool(targetArea, sampledIds);
       if (!pool.length) return;
       const app = targetArea === "all" ? null : Engine.getApproachById(targetArea);
       ui.activeLightning = {
         areaId: targetArea,
-        areaName: app ? app.name : "Todas as 19 Áreas",
+        areaName: app ? locArea(app).name : t("lightningAllAreas", { n: (PQ.APPROACHES || []).length }),
         color: app ? app.color : "#EA580C",
         pool,
         index: 0,
@@ -2752,11 +2759,40 @@
           ui.state = Engine.loadState();
           ui.examConfig = JSON.parse(JSON.stringify(ui.state.examConfig));
           if (ui.state.onboardingCompleted) ui.onboardingOpen = false;
+          if (res.isRecovery) {
+            ui.view = "profile";
+            ui.passwordFormOpen = true;
+            ui.passwordError = "";
+          }
           render();
+          if (res.isRecovery) {
+            showStatusToast("🔑", "Redefinição de senha", "Digite e salve sua nova senha abaixo.");
+            const pwEl = document.getElementById("new-pass-input");
+            if (pwEl) pwEl.focus();
+          }
         }
       });
     }
     if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let updateShown = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (!hadController || updateShown) return;
+        updateShown = true;
+        let bar = document.getElementById("sw-update-banner");
+        if (!bar) {
+          bar = document.createElement("div");
+          bar.id = "sw-update-banner";
+          bar.className = "sw-update-banner";
+          bar.innerHTML = `
+            <span>✨ Nova versão do PsicoQuest disponível</span>
+            <button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:0.8rem" id="sw-reload-btn">Atualizar</button>
+          `;
+          document.body.appendChild(bar);
+          const btn = document.getElementById("sw-reload-btn");
+          if (btn) btn.addEventListener("click", () => window.location.reload());
+        }
+      });
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
   });
